@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import JobLabelPrint from '@/components/JobLabelPrint'
 import { cn } from '@/lib/utils'
 import { ASSORTMENTS, calculateQty, collectComponentBatches, formatJobCopyText, STANDARD_COMPONENTS, DREN_COMPONENTS, productionJobPeriod, compareProductionJobs, formatBatchCell, batchCellHtml, formatDateTime } from '@/lib/productionJobs'
 import type { ProductionJob, ProductionJobComponent, ProductionJobComponentHistory } from '@/types/database'
@@ -743,6 +744,8 @@ export default function ManagerProductionJobs() {
                     </div>
                   </div>
                 )}
+
+                <JobLabelPrint key={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', operatorName: one(selectedJob.operator)?.full_name ?? '—' }} />
 
                 <button onClick={handleCopy} className="btn-primary w-full py-3">
                   {copyStatus === 'ok' ? 'Skopiowano ✓' : copyStatus === 'fail' ? 'Nie udało się skopiować — zaznacz poniżej' : 'Kopiuj dane zlecenia'}

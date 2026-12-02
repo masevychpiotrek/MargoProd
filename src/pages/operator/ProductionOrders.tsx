@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 import DrenBarcodeScanner from '@/components/DrenBarcodeScanner'
+import JobLabelPrint from '@/components/JobLabelPrint'
 import { useShiftStore } from '@/stores/shiftStore'
 import { useAuthStore } from '@/stores/authStore'
 import { supabase, logAudit } from '@/lib/supabase'
@@ -780,6 +781,8 @@ export default function OperatorProductionOrders() {
               {confirmErrors.map((e, i) => <p key={i} className={cn('text-sm', i === 0 ? 'text-red-300 font-bold' : 'text-red-300')}>• {e}</p>)}
             </div>
           )}
+
+          <JobLabelPrint job={{ ...job, machineName: activeMachine.name, operatorName: profile?.full_name ?? '—' }} />
 
           <div className="flex gap-3">
             <button onClick={handleCopyPreview} className="btn-secondary flex-1 py-3">

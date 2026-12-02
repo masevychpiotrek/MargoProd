@@ -1,0 +1,65 @@
+import { useState } from 'react'
+import { Printer } from 'lucide-react'
+import { printJobLabels, normalizeLabelRange, type JobLabelData } from '@/lib/labelPrint'
+
+// Przycisk + panel wyboru zakresu etykiet zlecenia do wydruku na drukarce TSC (100 x 80 mm).
+export default function JobLabelPrint({ job }: { job: JobLabelData }) {
+  const [open, setOpen] = useState(false)
+  const [from, setFrom] = useState('1')
+  const [to, setTo] = useState(String(job.label_count))
+  const [error, setError] = useState('')
+  const [printing, setPrinting] = useState(false)
+
+  const openPanel = () => {
+    setFrom('1')
+    setTo(String(job.label_count))
+    setError('')
+    setOpen(true)
+  }
+
+  const handlePrint = async () => {
+    setError('')
+    try {
+      const range = normalizeLabelRange(Number(from), Number(to), job.label_count)
+      setPrinting(true)
+      await printJobLabels(job, range.from, range.to)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Nie udało się wydrukować etykiet.')
+    } finally {
+      setPrinting(false)
+    }
+  }
+
+  if (!open) {
+    return (
+      <button type="button" onClick={openPanel} className="btn-secondary w-full py-3 flex items-center justify-center gap-2">
+        <Printer className="w-4 h-4" /> Drukuj etykiety (TSC)
+      </button>
+    )
+  }
+
+  const count = Number(to) - Number(from) + 1
+  return (
+    <div className="rounded-xl border border-navy-700 p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="text-sm font-bold text-white flex items-center gap-2"><Printer className="w-4 h-4" /> Etykiety 100 × 80 mm</div>
+        <button type="button" onClick={() => setOpen(false)} className="text-navy-400 hover:text-white text-sm">Zamknij</button>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="label">Od etykiety
+          <input type="number" min={1} max={job.label_count} step={1} className="input mt-1" value={from} onChange={e => setFrom(e.target.value)} />
+        </label>
+        <label className="label">Do etykiety
+          <input type="number" min={1} max={job.label_count} step={1} className="input mt-1" value={to} onChange={e => setTo(e.target.value)} />
+        </label>
+      </div>
+      <p className="text-xs text-navy-400">
+        W oknie druku wybierz drukarkę TSC. Etykiety mają numerację 1–{job.label_count}, więc uszkodzoną możesz wydrukować ponownie, podając jej numer w obu polach.
+      </p>
+      {error && <p className="text-sm text-red-300">{error}</p>}
+      <button type="button" onClick={handlePrint} disabled={printing} className="btn-primary w-full py-3 disabled:opacity-40">
+        {printing ? 'Przygotowywanie...' : Number.isFinite(count) && count > 0 ? `Drukuj etykiety (${count} szt.)` : 'Drukuj etykiety'}
+      </button>
+    </div>
+  )
+}
