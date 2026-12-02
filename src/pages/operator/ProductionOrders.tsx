@@ -44,6 +44,11 @@ function ComponentRow({
 }) {
   const hasValue = !!component.batch_number
   const [scanning, setScanning] = useState(false)
+  // Pole ręczne jest ukryte, dopóki operator go nie wybierze albo skan nie wpisze wartości (do sprawdzenia przed zapisem).
+  const [manual, setManual] = useState(false)
+  const showInput = manual || !!value
+  // Po zapisie / anulowaniu wymiany wracamy do widoku „skanuj” (pole ręczne znów ukryte).
+  useEffect(() => { setManual(false) }, [hasValue, isEditing])
 
   return (
     <div data-input-context className="rounded-xl bg-navy-900 border border-navy-700 px-4 py-3">
@@ -65,41 +70,38 @@ function ComponentRow({
         </span>
       </div>
 
-      {!isLocked && !hasValue && component.is_dren && (
-        <div className="flex flex-wrap items-center gap-2 mt-3">
-          <button onClick={() => setScanning(true)} disabled={saving} className="btn-secondary flex items-center gap-2 disabled:opacity-40">
-            <Camera size={20} />{value ? 'Skanuj ponownie' : 'Skanuj numer serii'}
-          </button>
-          <input ref={inputRef} value={value} onChange={e => onValueChange(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && !saving) onSaveEntry() }}
-            aria-label={`Numer serii drenu: ${component.component_label}`}
-            placeholder="Lub wpisz numer serii ręcznie..." autoComplete="off" enterKeyHint="done"
-            disabled={saving} className="input font-mono text-sm flex-1 min-w-[180px] disabled:opacity-40" />
-          {value && <>
-            <button onClick={onSaveEntry} disabled={saving} className="btn-primary text-xs px-4 disabled:opacity-40">{saving ? 'Zapisywanie...' : 'Zapisz serię'}</button>
-          </>}
-        </div>
-      )}
-
-      {!isLocked && !hasValue && !component.is_dren && (
-        <div className="flex gap-2 mt-3">
-          <input
-            ref={inputRef}
-            value={value}
-            onChange={e => onValueChange(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') onSaveEntry() }}
-            placeholder="Numer serii / partii... (Enter = zapisz)"
-            autoComplete="off"
-            enterKeyHint="done"
-            className="input text-sm flex-1"
-          />
-          <button
-            onClick={onSaveEntry}
-            disabled={saving}
-            className="btn-primary text-xs px-4 disabled:opacity-40"
-          >
-            Zapisz
-          </button>
+      {/* Wpis i wymiana: główną akcją jest skan kodu kamerą (każdy półfabrykat), ręczne wpisanie jest opcjonalne. */}
+      {!isLocked && (!hasValue || isEditing) && (
+        <div className="mt-3 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={() => setScanning(true)} disabled={saving}
+              className={cn(value ? 'btn-secondary' : 'btn-primary', 'flex items-center justify-center gap-2 py-3 flex-1 min-w-[12rem] disabled:opacity-40')}>
+              <Camera size={20} />{value ? 'Skanuj ponownie' : isEditing ? 'Zeskanuj nową serię' : 'Zeskanuj kod'}
+            </button>
+            {isEditing && <button onClick={onCancelWymiana} disabled={saving} className="btn-secondary text-xs px-3 py-3">Anuluj</button>}
+          </div>
+          {showInput ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <input ref={isEditing ? undefined : inputRef} value={value} onChange={e => onValueChange(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !saving) (isEditing ? onConfirmWymiana : onSaveEntry)()
+                  if (e.key === 'Escape' && isEditing && !saving) onCancelWymiana()
+                }}
+                aria-label={`${isEditing ? 'Nowy numer' : 'Numer'} serii: ${component.component_label}`}
+                placeholder={isEditing ? 'Nowa seria / partia...' : 'Numer serii / partii...'} autoComplete="off" enterKeyHint="done"
+                autoFocus={manual && !window.matchMedia('(any-pointer: coarse)').matches}
+                disabled={saving} className="input font-mono text-sm flex-1 min-w-[180px] disabled:opacity-40" />
+              <button onClick={isEditing ? onConfirmWymiana : onSaveEntry} disabled={saving || !value.trim()}
+                className="btn-primary text-xs px-4 py-2.5 disabled:opacity-40">
+                {saving ? 'Zapisywanie...' : isEditing ? 'Zatwierdź wymianę' : 'Zapisz serię'}
+              </button>
+            </div>
+          ) : (
+            <button onClick={() => setManual(true)} disabled={saving}
+              className="text-xs text-navy-400 hover:text-white underline disabled:opacity-40">
+              lub wpisz ręcznie
+            </button>
+          )}
         </div>
       )}
 
@@ -109,53 +111,8 @@ function ComponentRow({
         </button>
       )}
 
-      {!isLocked && hasValue && isEditing && component.is_dren && (
-        <div className="flex flex-wrap items-center gap-2 mt-3">
-          <button onClick={() => setScanning(true)} disabled={saving} className="btn-secondary flex items-center gap-2 disabled:opacity-40">
-            <Camera size={20} />{value ? 'Skanuj ponownie' : 'Skanuj nową serię'}
-          </button>
-          <input value={value} onChange={e => onValueChange(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && !saving) onConfirmWymiana()
-              if (e.key === 'Escape' && !saving) onCancelWymiana()
-            }}
-            aria-label={`Nowy numer serii drenu: ${component.component_label}`}
-            placeholder="Lub wpisz nową serię ręcznie..." autoComplete="off" enterKeyHint="done"
-            disabled={saving} className="input font-mono text-sm flex-1 min-w-[180px] disabled:opacity-40" />
-          {value && <>
-            <button onClick={onConfirmWymiana} disabled={saving} className="btn-primary text-xs px-4 disabled:opacity-40">{saving ? 'Zapisywanie...' : 'Zatwierdź wymianę'}</button>
-          </>}
-          <button onClick={onCancelWymiana} disabled={saving} className="btn-secondary text-xs px-3">Anuluj</button>
-        </div>
-      )}
-
-      {!isLocked && hasValue && isEditing && !component.is_dren && (
-        <div className="flex gap-2 mt-3">
-          <input
-            value={value}
-            onChange={e => onValueChange(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') onConfirmWymiana()
-              if (e.key === 'Escape') onCancelWymiana()
-            }}
-            placeholder="Nowy numer serii / partii... (Enter = zapisz, Esc = anuluj)"
-            autoComplete="off"
-            enterKeyHint="done"
-            className="input text-sm flex-1"
-            autoFocus={!window.matchMedia('(any-pointer: coarse)').matches}
-          />
-          <button
-            onClick={onConfirmWymiana}
-            disabled={saving}
-            className="btn-primary text-xs px-4 disabled:opacity-40"
-          >
-            Zatwierdź wymianę
-          </button>
-          <button onClick={onCancelWymiana} className="btn-secondary text-xs px-3">Anuluj</button>
-        </div>
-      )}
       {error && <p role="alert" className="mt-2 text-sm text-red-300">{error}</p>}
-      {scanning && component.is_dren && !isLocked && (
+      {scanning && !isLocked && (
         <DrenBarcodeScanner label={component.component_label}
           onClose={() => setScanning(false)}
           onDetected={number => { onValueChange(number); setScanning(false) }} />

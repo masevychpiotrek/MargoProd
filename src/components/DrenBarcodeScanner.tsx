@@ -52,7 +52,7 @@ export default function DrenBarcodeScanner({ label, onDetected, onClose }: {
           if (!result || disposed || detected) return
           const value = result.getText().trim()
           if (!isPlausibleBatchNumber(value) || /[\r\n\x00-\x1f]/.test(value)) {
-            setError('Kod nie zawiera poprawnego numeru serii. Zeskanuj etykietę drenu ponownie.')
+            setError('Kod nie zawiera poprawnego numeru serii. Zeskanuj etykietę ponownie.')
             return
           }
           detected = true
@@ -92,7 +92,7 @@ export default function DrenBarcodeScanner({ label, onDetected, onClose }: {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90">
       <div role="dialog" aria-modal="true" aria-labelledby="dren-scanner-title" className="w-full max-w-lg rounded-2xl border border-navy-600 bg-navy-800 p-5 space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="dren-scanner-title" className="text-lg font-bold text-white">Skanuj dren — {label}</h2>
+          <h2 id="dren-scanner-title" className="text-lg font-bold text-white">Skanuj kod — {label}</h2>
           <button onClick={onClose} aria-label="Zamknij skaner" className="btn-secondary p-2" autoFocus><X size={20} /></button>
         </div>
         <p className="text-sm text-navy-300">Skieruj aparat na kod kreskowy z numerem serii. Po odczycie sprawdź numer i zatwierdź zapis.</p>
