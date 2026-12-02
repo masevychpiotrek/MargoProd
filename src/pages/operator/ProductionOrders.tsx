@@ -44,11 +44,25 @@ function ComponentRow({
 }) {
   const hasValue = !!component.batch_number
   const [scanning, setScanning] = useState(false)
-  // Pole ręczne jest ukryte, dopóki operator go nie wybierze albo skan nie wpisze wartości (do sprawdzenia przed zapisem).
+  // Komputer (główny wskaźnik: mysz) = stanowisko z czytnikiem kodów działającym jak klawiatura: pole jest widoczne
+  // od razu, czytnik wpisuje kod i Enter zapisuje; aparat jest tylko dodatkiem. Tablet/telefon (dotyk) = skan
+  // aparatem jako główna akcja, ręczne pole ukryte pod linkiem „lub wpisz ręcznie”.
+  const [scannerStation] = useState(() => window.matchMedia('(pointer: fine)').matches)
   const [manual, setManual] = useState(false)
-  const showInput = manual || !!value
+  const showInput = scannerStation || manual || !!value
   // Po zapisie / anulowaniu wymiany wracamy do widoku „skanuj” (pole ręczne znów ukryte).
   useEffect(() => { setManual(false) }, [hasValue, isEditing])
+
+  const cameraButton = (
+    <button onClick={() => setScanning(true)} disabled={saving}
+      aria-label={scannerStation ? `Skanuj aparatem: ${component.component_label}` : undefined}
+      className={scannerStation
+        ? 'btn-secondary flex items-center gap-2 text-xs px-3 py-2.5 disabled:opacity-40'
+        : cn(value ? 'btn-secondary' : 'btn-primary', 'flex items-center justify-center gap-2 py-3 flex-1 min-w-[12rem] disabled:opacity-40')}>
+      <Camera size={scannerStation ? 16 : 20} />
+      {scannerStation ? 'Aparat' : value ? 'Skanuj ponownie' : isEditing ? 'Zeskanuj nową serię' : 'Zeskanuj kod'}
+    </button>
+  )
 
   return (
     <div data-input-context className="rounded-xl bg-navy-900 border border-navy-700 px-4 py-3">
@@ -70,16 +84,15 @@ function ComponentRow({
         </span>
       </div>
 
-      {/* Wpis i wymiana: główną akcją jest skan kodu kamerą (każdy półfabrykat), ręczne wpisanie jest opcjonalne. */}
+      {/* Wpis i wymiana dla każdego półfabrykatu (patrz scannerStation wyżej). */}
       {!isLocked && (!hasValue || isEditing) && (
         <div className="mt-3 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <button onClick={() => setScanning(true)} disabled={saving}
-              className={cn(value ? 'btn-secondary' : 'btn-primary', 'flex items-center justify-center gap-2 py-3 flex-1 min-w-[12rem] disabled:opacity-40')}>
-              <Camera size={20} />{value ? 'Skanuj ponownie' : isEditing ? 'Zeskanuj nową serię' : 'Zeskanuj kod'}
-            </button>
-            {isEditing && <button onClick={onCancelWymiana} disabled={saving} className="btn-secondary text-xs px-3 py-3">Anuluj</button>}
-          </div>
+          {!scannerStation && (
+            <div className="flex flex-wrap items-center gap-2">
+              {cameraButton}
+              {isEditing && <button onClick={onCancelWymiana} disabled={saving} className="btn-secondary text-xs px-3 py-3">Anuluj</button>}
+            </div>
+          )}
           {showInput ? (
             <div className="flex flex-wrap items-center gap-2">
               <input ref={isEditing ? undefined : inputRef} value={value} onChange={e => onValueChange(e.target.value)}
@@ -88,13 +101,18 @@ function ComponentRow({
                   if (e.key === 'Escape' && isEditing && !saving) onCancelWymiana()
                 }}
                 aria-label={`${isEditing ? 'Nowy numer' : 'Numer'} serii: ${component.component_label}`}
-                placeholder={isEditing ? 'Nowa seria / partia...' : 'Numer serii / partii...'} autoComplete="off" enterKeyHint="done"
-                autoFocus={manual && !window.matchMedia('(any-pointer: coarse)').matches}
+                placeholder={scannerStation
+                  ? (isEditing ? 'Zeskanuj czytnikiem nową serię lub wpisz... (Enter = zapisz, Esc = anuluj)' : 'Zeskanuj czytnikiem lub wpisz... (Enter = zapisz)')
+                  : (isEditing ? 'Nowa seria / partia...' : 'Numer serii / partii...')}
+                autoComplete="off" enterKeyHint="done"
+                autoFocus={(manual || (scannerStation && isEditing)) && !window.matchMedia('(any-pointer: coarse)').matches}
                 disabled={saving} className="input font-mono text-sm flex-1 min-w-[180px] disabled:opacity-40" />
               <button onClick={isEditing ? onConfirmWymiana : onSaveEntry} disabled={saving || !value.trim()}
                 className="btn-primary text-xs px-4 py-2.5 disabled:opacity-40">
                 {saving ? 'Zapisywanie...' : isEditing ? 'Zatwierdź wymianę' : 'Zapisz serię'}
               </button>
+              {scannerStation && cameraButton}
+              {scannerStation && isEditing && <button onClick={onCancelWymiana} disabled={saving} className="btn-secondary text-xs px-3 py-2.5">Anuluj</button>}
             </div>
           ) : (
             <button onClick={() => setManual(true)} disabled={saving}
