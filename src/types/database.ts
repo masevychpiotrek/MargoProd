@@ -763,9 +763,6 @@ export interface ProductionJob {
   id: string
   order_number: string
   series_number: string | null
-  // Seria montażowa Z-XXXYY (migracja 085): numer dnia produkcyjnego automatu i kolejny pojemnik w tym dniu
-  production_day?: number | null
-  production_container?: number | null
   assortment_name: string
   assortment_length_cm: number
   label_count: number
@@ -784,6 +781,23 @@ export interface ProductionJob {
   // joined
   machine?: Machine
   operator?: { id: string; full_name: string }
+}
+
+// Pojemnik = jedna etykieta zlecenia z serią montażową Z-XXXYY (migracja 086)
+export interface ProductionJobContainer {
+  id: string
+  job_id: string
+  machine_id: string
+  label_no: number
+  production_day: number
+  container_no: number
+  series_number: string
+  batches: { component_label: string; is_dren: boolean; batch_number: string | null; sort_order: number }[]
+  operator_id: string | null
+  shift_id: string | null
+  created_at: string
+  // joined
+  operator?: { full_name: string } | { full_name: string }[] | null
 }
 
 export interface ProductionJobComponent {

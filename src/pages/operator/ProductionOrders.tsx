@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 import DrenBarcodeScanner from '@/components/DrenBarcodeScanner'
+import ProductionContainers from '@/components/operator/ProductionContainers'
+import { useFeatureFlag } from '@/hooks/useFeatureFlag'
 import { useShiftStore } from '@/stores/shiftStore'
 import { useAuthStore } from '@/stores/authStore'
 import { supabase, logAudit } from '@/lib/supabase'
@@ -8,7 +10,6 @@ import { cn } from '@/lib/utils'
 import {
   ASSORTMENTS, calculateQty,
   isPlausibleBatchNumber, formatJobCopyText, formatDateTime,
-  assemblySeriesLetter, formatProductionDay, productionDayError,
   type AssortmentOption
 } from '@/lib/productionJobs'
 import type { ProductionJob, ProductionJobComponent, ProductionJobComponentHistory } from '@/types/database'
@@ -199,6 +200,8 @@ async function fetchHistory(jobId: string) {
 export default function OperatorProductionOrders() {
   const { activeShift, activeMachine } = useShiftStore()
   const { profile } = useAuthStore()
+  // Drukowanie etykiet / pojemniki są ukryte, dopóki admin ich nie uruchomi (app_feature_flags.label_printing).
+  const labelPrinting = useFeatureFlag('label_printing')
 
   const [job, setJob] = useState<ProductionJob | null>(null)
   const [components, setComponents] = useState<ProductionJobComponent[]>([])
@@ -219,10 +222,6 @@ export default function OperatorProductionOrders() {
   const labelCountRef = useRef<HTMLInputElement>(null)
   const [selectedAssortment, setSelectedAssortment] = useState('')
   const [labelCount, setLabelCount] = useState('')
-  // Numer dnia produkcyjnego (XXX serii montażowej Z-XXXYY) — podpowiadany z ostatniego zlecenia automatu
-  const [productionDay, setProductionDay] = useState('')
-  const [lastDay, setLastDay] = useState<{ production_day: number; series_number: string } | null>(null)
-  const productionDayRef = useRef<HTMLInputElement>(null)
   const [startErrors, setStartErrors] = useState<string[]>([])
   const [starting, setStarting] = useState(false)
 
@@ -268,16 +267,6 @@ export default function OperatorProductionOrders() {
 
   useEffect(() => { load() }, [activeMachine?.id])
 
-  const seriesLetter = assemblySeriesLetter(activeMachine?.code)
-  const loadLastDay = async () => {
-    if (!activeMachine || !seriesLetter) { setLastDay(null); return }
-    const { data } = await supabase.rpc('production_job_last_day', { p_machine_id: activeMachine.id })
-    const row = Array.isArray(data) ? data[0] : null
-    setLastDay(row ? { production_day: row.production_day, series_number: row.series_number } : null)
-    setProductionDay(prev => prev || (row ? formatProductionDay(row.production_day) : ''))
-  }
-  useEffect(() => { void loadLastDay() }, [activeMachine?.id, showStartForm, job?.id])
-
   // Po wejsciu na strone z juz rozpoczetym zleceniem, ustaw fokus od razu na
   // pierwsza pusta pozycje - operator moze zaczac wpisywac bez klikania.
   useEffect(() => {
@@ -297,8 +286,6 @@ export default function OperatorProductionOrders() {
     if (!/^Z\/\d+\/(?:0[1-9]|1[0-2])\/\d{2}$/.test(orderNumber)) {
       errs.push('Wpisz pełny numer zlecenia (numer / miesiąc / rok), np. Z/01/07/26.')
     }
-    const dayError = seriesLetter ? productionDayError(productionDay, lastDay?.production_day ?? null) : null
-    if (dayError) errs.push(dayError)
     if (!assortment) errs.push('Wybierz asortyment.')
     const count = parseInt(labelCount)
     if (!labelCount || isNaN(count) || count <= 0) errs.push('Wpisz liczbę etykiet większą od zera.')
@@ -317,8 +304,7 @@ export default function OperatorProductionOrders() {
       machine_id: activeMachine!.id,
       shift_id: activeShift!.id,
       operator_id: profile!.id,
-      shift_type: activeShift!.shift_type,
-      ...(seriesLetter ? { production_day: Number(productionDay.trim()) } : {})
+      shift_type: activeShift!.shift_type
     }).select('*').single()
 
     if (error) {
@@ -637,7 +623,7 @@ export default function OperatorProductionOrders() {
                 ref={orderYearPartRef}
                 value={orderYearPart}
                 onChange={e => setOrderYearPart(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') (seriesLetter ? productionDayRef : labelCountRef).current?.focus() }}
+                onKeyDown={e => { if (e.key === 'Enter') labelCountRef.current?.focus() }}
                 placeholder="RR"
                 inputMode="numeric"
                 className="input font-mono w-14 text-center"
@@ -647,30 +633,6 @@ export default function OperatorProductionOrders() {
               Wpisz numer, miesiąc i rok lub wklej pełny numer w pierwsze pole, np. Z/21/10/26.
             </div>
           </div>
-          {seriesLetter && (
-            <div>
-              <label className="label">Numer dnia produkcyjnego automatu (XXX)</label>
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className="font-mono text-navy-400 text-sm">{seriesLetter} -</span>
-                <input
-                  ref={productionDayRef}
-                  value={productionDay}
-                  onChange={e => setProductionDay(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  onKeyDown={e => { if (e.key === 'Enter') labelCountRef.current?.focus() }}
-                  placeholder="XXX"
-                  inputMode="numeric"
-                  className="input font-mono w-20 text-center"
-                />
-                <span className="font-mono text-navy-500 text-sm">YY</span>
-              </div>
-              <div className="text-xs text-navy-500 mt-1">
-                {lastDay
-                  ? <>Ostatnio na tym automacie: dzień <span className="font-mono text-navy-300">{formatProductionDay(lastDay.production_day)}</span>, seria <span className="font-mono text-navy-300">{lastDay.series_number}</span>. Na nowy dzień produkcyjny wpisz kolejny numer.</>
-                  : <>Wpisz numer dnia produkcyjnego automatu. Ten sam numer obowiązuje dla zmian I, II i III danego dnia.</>}
-                {' '}Numer pojemnika YY nada system.
-              </div>
-            </div>
-          )}
           <div>
             <label className="label">Asortyment</label>
             <select value={selectedAssortment} onChange={e => setSelectedAssortment(e.target.value)} className="input mt-1">
@@ -816,6 +778,9 @@ export default function OperatorProductionOrders() {
               ))}
             </div>
           )}
+
+          {labelPrinting && <ProductionContainers job={job} machine={activeMachine} components={components}
+            operatorName={profile?.full_name ?? ''} locked={isLocked} />}
 
           {confirmErrors.length > 0 && (
             <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 space-y-1">

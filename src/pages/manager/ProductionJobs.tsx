@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import JobLabelPrint from '@/components/JobLabelPrint'
+import { useFeatureFlag } from '@/hooks/useFeatureFlag'
 import { cn } from '@/lib/utils'
 import { ASSORTMENTS, calculateQty, collectComponentBatches, formatJobCopyText, STANDARD_COMPONENTS, DREN_COMPONENTS, productionJobPeriod, compareProductionJobs, formatBatchCell, batchCellHtml, formatDateTime } from '@/lib/productionJobs'
 import type { ProductionJob, ProductionJobComponent, ProductionJobComponentHistory } from '@/types/database'
@@ -108,6 +109,8 @@ async function fetchHistoryForJobs(jobIds: string[]) {
 }
 
 export default function ManagerProductionJobs() {
+  // Drukowanie etykiet jest ukryte, dopóki admin go nie uruchomi (app_feature_flags.label_printing).
+  const labelPrinting = useFeatureFlag('label_printing')
   const [jobs, setJobs] = useState<JobRow[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -745,7 +748,7 @@ export default function ManagerProductionJobs() {
                   </div>
                 )}
 
-                <JobLabelPrint key={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />
+                {labelPrinting && <JobLabelPrint key={selectedJob.id} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />}
 
                 <button onClick={handleCopy} className="btn-primary w-full py-3">
                   {copyStatus === 'ok' ? 'Skopiowano ✓' : copyStatus === 'fail' ? 'Nie udało się skopiować — zaznacz poniżej' : 'Kopiuj dane zlecenia'}

@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { fetchJobContainers, toLabelContainer } from '@/components/operator/ProductionContainers'
 import { Printer } from 'lucide-react'
 import { printJobLabels, normalizeLabelRange, loadLabelRotation, saveLabelRotation, LABEL_ROTATIONS, type JobLabelData, type LabelComponent, type LabelRotation } from '@/lib/labelPrint'
 
 // Przycisk + panel wyboru zakresu etykiet półfabrykatu (FPS/PD/07-13.01) do wydruku na drukarce TSC (100 x 80 mm).
-export default function JobLabelPrint({ job, components }: { job: JobLabelData; components: LabelComponent[] }) {
+export default function JobLabelPrint({ jobId, job, components }: { jobId: string; job: JobLabelData; components: LabelComponent[] }) {
   const [open, setOpen] = useState(false)
   const [from, setFrom] = useState('1')
   const [to, setTo] = useState(String(job.label_count))
@@ -23,7 +24,10 @@ export default function JobLabelPrint({ job, components }: { job: JobLabelData; 
     try {
       const range = normalizeLabelRange(Number(from), Number(to), job.label_count)
       setPrinting(true)
-      await printJobLabels(job, components, range.from, range.to, rotation)
+      // Etykiety rozpoczętych pojemników dostają ich serię Z-XXXYY; pozostałe mają puste kratki „Nr serii”.
+      // Brak tabeli pojemników (migracja 086 jeszcze nie wdrożona) nie może blokować wydruku — wtedy puste kratki.
+      const containers = (await fetchJobContainers(jobId).catch(() => [])).map(toLabelContainer)
+      await printJobLabels(job, components, range.from, range.to, rotation, containers)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Nie udało się wydrukować etykiet.')
     } finally {
@@ -66,7 +70,7 @@ export default function JobLabelPrint({ job, components }: { job: JobLabelData; 
         <p className="text-xs text-amber-300">Brak wpisanej serii dla {missing} z {components.length} półfabrykatów — w kodzie QR będą oznaczone „-”.</p>
       )}
       <p className="text-xs text-navy-400">
-        Kod QR zawiera ostatnio wpisane serie wszystkich półfabrykatów zlecenia. W oknie druku wybierz drukarkę TSC. Etykiety mają numerację 1–{job.label_count}, więc uszkodzoną możesz wydrukować ponownie, podając jej numer w obu polach.
+        Etykiety pojemników rozpoczętych przez operatora mają ich serię montażową i serie półfabrykatów z chwili startu pojemnika; pozostałe mają puste kratki „Nr serii” i aktualne serie półfabrykatów w kodzie QR. W oknie druku wybierz drukarkę TSC. Etykiety mają numerację 1–{job.label_count}, więc uszkodzoną możesz wydrukować ponownie, podając jej numer w obu polach.
       </p>
       {error && <p className="text-sm text-red-300">{error}</p>}
       <button type="button" onClick={handlePrint} disabled={printing} className="btn-primary w-full py-3 disabled:opacity-40">

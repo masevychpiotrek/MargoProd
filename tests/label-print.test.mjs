@@ -31,7 +31,7 @@ function decodeQr(text) {
 }
 
 const job = {
-  order_number: 'Z/41/11/26', series_number: null, assortment_name: 'IS PRO SAFETY 180 cm',
+  order_number: 'Z/41/11/26', assortment_name: 'IS PRO SAFETY 180 cm',
   label_count: 12, multiplier: 700, machineName: 'Aut4', operatorName: 'Patryk Tomicki', started_at: '2026-12-01T13:30:00Z'
 }
 const labels = ['Osłonka igły biorczej', 'Zatyczka odpowietrznika', 'Igła biorcza', 'Komora kroplowa', 'Osłonka łącznika luer lock',
@@ -42,7 +42,7 @@ const components = [
 ]
 
 test('QR holds the order and the latest batch of every component, in ASCII', () => {
-  const text = jobQrText(job, [...components].reverse())
+  const text = jobQrText(job, null, [...components].reverse())
   assert.doesNotMatch(text, /[\r\n\t]/)
   const lines = text.split('; ')
   assert.equal(lines[0], 'ZLEC: Z/41/11/26')
@@ -55,7 +55,7 @@ test('QR holds the order and the latest batch of every component, in ASCII', () 
 })
 
 test('full QR with 20 components decodes back to the same text', () => {
-  const text = jobQrText({ ...job, series_number: '0451/26' }, components)
+  const text = jobQrText(job, 'A-00302', components)
   assert.equal(decodeQr(text), text)
 })
 
@@ -102,12 +102,31 @@ test('rotated print sends a portrait 80x100 mm page with the label turned', () =
 })
 
 test('long series numbers are printed in one field instead of overflowing boxes', () => {
-  const html = buildJobLabelsHtml({ ...job, series_number: 'SER-A3-20261201-01' }, components, 1, 1)
+  const html = buildJobLabelsHtml(job, components, 1, 1, 0, [{ label_no: 1, series_number: 'SER-A3-20261201-01', batches: components, created_at: '2026-12-01T10:00:00Z' }])
   assert.match(html, /<div class="text-value">SER-A3-20261201-01<\/div>/)
-  assert.match(buildJobLabelsHtml({ ...job, series_number: 'S0451' }, components, 1, 1), /<span>S<\/span><span>0<\/span>/)
+  assert.match(buildJobLabelsHtml(job, components, 1, 1, 0, [{ label_no: 1, series_number: 'A-00302', batches: components, created_at: '2026-12-01T10:00:00Z' }]), /<span>A<\/span><span>-<\/span><span>0<\/span>/)
 })
 
 test('batch values with line breaks or semicolons cannot split the single-line QR', () => {
-  const text = jobQrText(job, [{ component_label: 'Igła biorcza', is_dren: false, batch_number: 'A1;\nB2', sort_order: 1 }])
+  const text = jobQrText(job, null, [{ component_label: 'Igła biorcza', is_dren: false, batch_number: 'A1;\nB2', sort_order: 1 }])
   assert.equal(text, 'ZLEC: Z/41/11/26; SERIA: -; Igla biorcza: A1 B2')
+})
+
+test('each label uses its own container: series, operator, date and batches snapshot; others stay blank', () => {
+  const snapshot = components.map(c => ({ ...c, batch_number: c.batch_number ? `OLD-${c.batch_number}` : null }))
+  const html = buildJobLabelsHtml(job, components, 1, 3, 0, [
+    { label_no: 1, series_number: 'A-00301', batches: snapshot, created_at: '2026-12-03T05:00:00Z', operatorName: 'Anna Nowak' },
+    { label_no: 2, series_number: 'A-00302', batches: components, created_at: '2026-12-03T07:00:00Z' }
+  ])
+  const pages = html.split('<div class="page">').slice(1)
+  assert.equal(pages.length, 3)
+  assert.match(pages[0], /<span>3<\/span><span>0<\/span><span>1<\/span>/)
+  assert.match(pages[0], /Anna Nowak/)
+  assert.match(pages[0], /03\.12\.2026/)
+  assert.match(pages[1], /Patryk Tomicki/)
+  assert.doesNotMatch(pages[2], /A-003/)
+  assert.match(pages[2], /01\.12\.2026/)
+  assert.ok(jobQrText(job, 'A-00301', snapshot).includes('SERIA: A-00301; Oslonka igly biorczej: OLD-'))
+  const qrs = pages.map(p => p.match(/<path d="([^"]+)"/)[1])
+  assert.notEqual(qrs[0], qrs[1])
 })

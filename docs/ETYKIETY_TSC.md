@@ -4,12 +4,36 @@ MargoLine drukuje etykiety półfabrykatu zlecenia IS PRO (100 × 80 mm, 300 dpi
 druku przeglądarki. Drukarka TSC jest podłączona przez USB i obsługiwana przez sterownik Windows,
 więc nie trzeba instalować żadnego agenta.
 
-Przycisk **Drukuj etykiety (TSC)** jest tylko u kierownika: *Zlecenia produkcyjne* → szczegóły zlecenia.
+## Włączanie (admin)
+
+Drukowanie etykiet i panel „Pojemniki” są **domyślnie wyłączone** i niewidoczne dla nikogo.
+Włącza je admin: *Panel admina → Drukowanie etykiet TSC → Uruchom drukowanie* (migracja 087,
+przełącznik `app_feature_flags.label_printing`, każda zmiana trafia do audytu). Przycisk jest nieaktywny,
+dopóki nie ma tabeli pojemników (migracje 085 i 086). Wyłączenie ukrywa funkcję z powrotem; nadane serie
+pojemników zostają w bazie.
+
+## Pojemnik = etykieta, seria montażowa Z-XXXYY (instrukcja 5.3.3)
+
+Jeden pojemnik to jedna etykieta zlecenia (700 szt. dla 150 cm, 650 szt. dla 180 cm). Przy starcie
+napełniania operator w *Zlecenie produkcyjne → Pojemniki* wpisuje (albo zostawia podpowiedziany) numer dnia
+produkcyjnego automatu i klika **Nowy pojemnik — nadaj serię i drukuj**. System nadaje serię:
+
+- `Z` — automat: **A** = EW/MA/03 (Automat 3, kod `A3`), **B** = EW/MA/04 (Automat 4, kod `A4`),
+- `XXX` — dzień produkcyjny automatu, ciągły, nie może się cofać; po 999 cztery cyfry,
+- `YY` — kolejny pojemnik w tym dniu na tym automacie (liczony przez wszystkie zlecenia),
+
+np. `A-00302`, i od razu drukuje etykietę z tą serią w kratkach, numerem etykiety w zleceniu, operatorem,
+datą i kodem QR z seriami półfabrykatów zapamiętanymi w chwili startu pojemnika. Etykietę można wydrukować
+ponownie z listy pojemników. Liczba pojemników nie może przekroczyć liczby etykiet zlecenia.
+
+## Wydruk przez kierownika
+
+Przycisk **Drukuj etykiety (TSC)**: *Zlecenia produkcyjne* → szczegóły zlecenia. Etykiety rozpoczętych
+pojemników mają ich serię; pozostałe — puste kratki „Nr serii” do wpisania ręcznie.
 
 Układ etykiety odpowiada formularzowi FPS/PD/07-13.01:
 - nazwa półfabrykatu (asortyment + automat), przelicznik (np. `700x`), nr etykiety `n`,
-- nr zlecenia w kratkach (wypełniony), nr serii w kratkach (wypełniony, jeśli seria jest w zleceniu,
-  w przeciwnym razie pusty do wpisania ręcznie),
+- nr zlecenia w kratkach, nr serii montażowej pojemnika w kratkach (pusty, jeśli pojemnik nie został rozpoczęty),
 - kwadratowy kod QR z ostatnio wpisanymi seriami wszystkich półfabrykatów (12 standardowych + 8 stacji drenu),
 - pola: czytelny podpis (wypełniony imieniem i nazwiskiem operatora zlecenia), data (data startu zlecenia),
   pieczątka KJ (puste).

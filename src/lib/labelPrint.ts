@@ -44,8 +44,8 @@ export interface LabelComponent {
  * pozycje rozdzielone „; ”. Skaner działający jak klawiatura zamienia znak nowej linii na Enter, co ucina
  * odczyt po pierwszej pozycji (i np. wysyła formularz).
  */
-export function jobQrText(job: Pick<JobLabelData, 'order_number' | 'series_number'>, components: LabelComponent[]): string {
-  const lines = [`ZLEC: ${job.order_number.trim()}`, `SERIA: ${job.series_number?.trim() || '-'}`]
+export function jobQrText(job: Pick<JobLabelData, 'order_number'>, series: string | null, components: LabelComponent[]): string {
+  const lines = [`ZLEC: ${job.order_number.trim()}`, `SERIA: ${series?.trim() || '-'}`]
   ;[...components].sort((a, b) => a.sort_order - b.sort_order).forEach(c => {
     const name = c.is_dren ? `Dren ${c.component_label}` : c.component_label
     lines.push(`${name}: ${c.batch_number?.trim() || '-'}`)
@@ -78,7 +78,6 @@ export function qrSvg(text: string, maxSizeMm: number): string {
 
 export interface JobLabelData {
   order_number: string
-  series_number: string | null
   assortment_name: string
   label_count: number
   multiplier: number
@@ -109,6 +108,18 @@ export function saveLabelRotation(rotation: LabelRotation) {
   try { localStorage.setItem(ROTATION_STORAGE_KEY, String(rotation)) } catch { /* tryb prywatny — trudno */ }
 }
 
+/**
+ * Pojemnik (= jedna etykieta) z nadaną serią montażową Z-XXXYY (migracja 086). Serie półfabrykatów są
+ * zapamiętane z chwili startu pojemnika, więc ponowny wydruk daje identyczny kod QR.
+ */
+export interface LabelContainer {
+  label_no: number
+  series_number: string
+  batches: LabelComponent[]
+  created_at: string
+  operatorName?: string
+}
+
 function formatLabelDate(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
@@ -132,7 +143,9 @@ function boxes(value: string | null | undefined): string {
   }</div>`
 }
 
-function labelHtml(job: JobLabelData, index: number, qr: string): string {
+interface LabelItem { labelNo: number; series: string | null; qr: string; operatorName: string; date: string }
+
+function labelHtml(job: JobLabelData, { labelNo: index, series, qr, operatorName, date }: LabelItem): string {
   const e = escapeHtml
   return `<section class="label">
   <div class="head"><b>Nazwa półfabrykatu</b><span class="form">${LABEL_FORM_CODE}</span><span class="no">Nr etykiety <i>${index}</i></span></div>
@@ -140,24 +153,47 @@ function labelHtml(job: JobLabelData, index: number, qr: string): string {
   <div class="mid">
     <div class="fields">
       <div class="field"><div class="cap">Nr zlecenia</div>${boxes(job.order_number)}</div>
-      <div class="field"><div class="cap">Nr serii</div>${boxes(job.series_number)}</div>
+      <div class="field"><div class="cap">Nr serii</div>${boxes(series)}</div>
     </div>
     <div class="qr">${qr}</div>
   </div>
   <div class="bottom">
-    <div class="sign"><div class="cap">Czytelny podpis</div><div class="val">${e(job.operatorName)}</div></div>
-    <div class="date"><div class="cap">Data</div><div class="val">${e(formatLabelDate(job.started_at))}</div></div>
+    <div class="sign"><div class="cap">Czytelny podpis</div><div class="val">${e(operatorName)}</div></div>
+    <div class="date"><div class="cap">Data</div><div class="val">${e(formatLabelDate(date))}</div></div>
     <div class="kj"><div class="cap">Pieczątka KJ</div></div>
   </div>
 </section>`
 }
 
-/** Pełny dokument HTML z etykietami od `from` do `to` (numeracja 1..label_count). */
-export function buildJobLabelsHtml(job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count, rotation: LabelRotation = 0): string {
+/**
+ * Pełny dokument HTML z etykietami od `from` do `to` (numeracja 1..label_count). Etykieta, dla której operator
+ * rozpoczął pojemnik, dostaje jego serię, operatora, datę i zapamiętane serie półfabrykatów; pozostałe mają puste
+ * kratki „Nr serii” (do wpisania ręcznie) i aktualne serie półfabrykatów w kodzie QR.
+ */
+export function buildJobLabelsHtml(
+  job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count,
+  rotation: LabelRotation = 0, containers: LabelContainer[] = []
+): string {
   const range = normalizeLabelRange(from, to, job.label_count)
-  const qr = qrSvg(jobQrText(job, components), QR_MAX_MM)
+  const byLabel = new Map(containers.map(c => [c.label_no, c]))
+  const qrCache = new Map<string, string>()
+  const qrFor = (text: string) => {
+    let svg = qrCache.get(text)
+    if (!svg) { svg = qrSvg(text, QR_MAX_MM); qrCache.set(text, svg) }
+    return svg
+  }
   const labels: string[] = []
-  for (let i = range.from; i <= range.to; i++) labels.push(`<div class="page">${labelHtml(job, i, qr)}</div>`)
+  for (let i = range.from; i <= range.to; i++) {
+    const c = byLabel.get(i)
+    const series = c?.series_number ?? null
+    labels.push(`<div class="page">${labelHtml(job, {
+      labelNo: i,
+      series,
+      qr: qrFor(jobQrText(job, series, c ? c.batches : components)),
+      operatorName: c ? (c.operatorName ?? job.operatorName) : job.operatorName,
+      date: c ? c.created_at : job.started_at
+    })}</div>`)
+  }
   const rotated = rotation !== 0
   const pageW = rotated ? LABEL_HEIGHT_MM : LABEL_WIDTH_MM
   const pageH = rotated ? LABEL_WIDTH_MM : LABEL_HEIGHT_MM
@@ -200,8 +236,11 @@ ${labels.join('\n')}
 }
 
 /** Drukuje etykiety przez ukryty iframe (okno druku przeglądarki → sterownik TSC). */
-export function printJobLabels(job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count, rotation: LabelRotation = 0): Promise<void> {
-  const html = buildJobLabelsHtml(job, components, from, to, rotation)
+export function printJobLabels(
+  job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count,
+  rotation: LabelRotation = 0, containers: LabelContainer[] = []
+): Promise<void> {
+  const html = buildJobLabelsHtml(job, components, from, to, rotation, containers)
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe')
     frame.setAttribute('aria-hidden', 'true')
