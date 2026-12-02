@@ -6,6 +6,11 @@ import qrcode from 'qrcode-generator'
 
 export const LABEL_WIDTH_MM = 100
 export const LABEL_HEIGHT_MM = 80
+// Treść jest o 1 mm mniejsza od strony: przy stronie równej etykiecie zaokrąglenia przeglądarki potrafią dodać
+// pustą stronę po każdej etykiecie, a drukarka wysuwa wtedy dwie etykiety zamiast jednej.
+const SAFE_INSET_MM = 1
+const CONTENT_W = LABEL_WIDTH_MM - SAFE_INSET_MM
+const CONTENT_H = LABEL_HEIGHT_MM - SAFE_INSET_MM
 export const LABEL_FORM_CODE = 'FPS/PD/07-13.01'
 const DOT_MM = 25.4 / 300 // jeden punkt głowicy 300 dpi
 const QR_MAX_MM = 36
@@ -152,17 +157,17 @@ export function buildJobLabelsHtml(job: JobLabelData, components: LabelComponent
   const rotated = rotation !== 0
   const pageW = rotated ? LABEL_HEIGHT_MM : LABEL_WIDTH_MM
   const pageH = rotated ? LABEL_WIDTH_MM : LABEL_HEIGHT_MM
-  const transform = rotation === 90 ? `translateX(${LABEL_HEIGHT_MM}mm) rotate(90deg)`
-    : rotation === 270 ? `translateY(${LABEL_WIDTH_MM}mm) rotate(-90deg)` : 'none'
+  const transform = rotation === 90 ? `translateX(${CONTENT_H}mm) rotate(90deg)`
+    : rotation === 270 ? `translateY(${CONTENT_W}mm) rotate(-90deg)` : 'none'
   return `<!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><title>Etykiety ${escapeHtml(job.order_number)}</title>
 <style>
   @page { size: ${pageW}mm ${pageH}mm; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: #fff; color: #000; font-family: 'Segoe UI', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .page { width: ${pageW}mm; height: ${pageH}mm; overflow: hidden; position: relative; page-break-after: always; break-after: page; }
+  .page { width: ${pageW - SAFE_INSET_MM}mm; height: ${pageH - SAFE_INSET_MM}mm; overflow: hidden; position: relative; page-break-after: always; break-after: page; }
   .page:last-child { page-break-after: auto; break-after: auto; }
-  .label { position: absolute; top: 0; left: 0; transform-origin: 0 0; transform: ${transform}; width: ${LABEL_WIDTH_MM}mm; height: ${LABEL_HEIGHT_MM}mm; padding: 2mm; display: flex; flex-direction: column; gap: 1.2mm; overflow: hidden; border: 0.5mm solid #000; }
+  .label { position: absolute; top: 0; left: 0; transform-origin: 0 0; transform: ${transform}; width: ${CONTENT_W}mm; height: ${CONTENT_H}mm; padding: 2mm; display: flex; flex-direction: column; gap: 1.2mm; overflow: hidden; border: 0.5mm solid #000; }
   .head { display: flex; align-items: center; gap: 3mm; font-size: 10pt; }
   .head .form { font-size: 8pt; }
   .head .no { margin-left: auto; font-size: 8.5pt; font-weight: bold; display: flex; align-items: center; gap: 1mm; }

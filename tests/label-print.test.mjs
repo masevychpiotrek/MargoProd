@@ -95,9 +95,9 @@ test('rotated print sends a portrait 80x100 mm page with the label turned', () =
   assert.match(plain, /transform: none;/)
   const r90 = buildJobLabelsHtml(job, components, 1, 1, 90)
   assert.match(r90, /@page \{ size: 80mm 100mm; margin: 0; \}/)
-  assert.match(r90, /translateX\(80mm\) rotate\(90deg\)/)
+  assert.match(r90, /translateX\(79mm\) rotate\(90deg\)/)
   const r270 = buildJobLabelsHtml(job, components, 1, 1, 270)
-  assert.match(r270, /translateY\(100mm\) rotate\(-90deg\)/)
+  assert.match(r270, /translateY\(99mm\) rotate\(-90deg\)/)
 })
 
 test('long series numbers are printed in one field instead of overflowing boxes', () => {
