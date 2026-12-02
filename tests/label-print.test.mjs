@@ -32,7 +32,7 @@ function decodeQr(text) {
 
 const job = {
   order_number: 'Z/41/11/26', series_number: null, assortment_name: 'IS PRO SAFETY 180 cm',
-  label_count: 12, multiplier: 700, machineName: 'Aut4'
+  label_count: 12, multiplier: 700, machineName: 'Aut4', operatorName: 'Patryk Tomicki', started_at: '2026-12-01T13:30:00Z'
 }
 const labels = ['Osłonka igły biorczej', 'Zatyczka odpowietrznika', 'Igła biorcza', 'Komora kroplowa', 'Osłonka łącznika luer lock',
   'Łącznik luer lock', 'Regulator przepływu', 'Rolka regulatora przepływu', 'Taśma zabezpieczająca', 'Filtr powietrza', 'Filtr płynu', 'Rozpuszczalnik']
@@ -81,4 +81,27 @@ test('rejects invalid ranges and transliterates Polish letters', () => {
   assert.throws(() => normalizeLabelRange(1, 6, 5), /1–5/)
   assert.deepEqual(normalizeLabelRange(2, 2, 5), { from: 2, to: 2 })
   assert.equal(toAscii('ŁĄCZNIK łódź — żółć'), 'LACZNIK lodz - zolc')
+})
+
+test('prints operator name and job date in the signature and date fields', () => {
+  const html = buildJobLabelsHtml(job, components, 1, 1)
+  assert.match(html, /Czytelny podpis<\/div><div class="val">Patryk Tomicki<\/div>/)
+  assert.match(html, /Data<\/div><div class="val">01\.12\.2026<\/div>/)
+})
+
+test('rotated print sends a portrait 80x100 mm page with the label turned', () => {
+  const plain = buildJobLabelsHtml(job, components, 1, 1, 0)
+  assert.match(plain, /@page \{ size: 100mm 80mm; margin: 0; \}/)
+  assert.match(plain, /transform: none;/)
+  const r90 = buildJobLabelsHtml(job, components, 1, 1, 90)
+  assert.match(r90, /@page \{ size: 80mm 100mm; margin: 0; \}/)
+  assert.match(r90, /translateX\(80mm\) rotate\(90deg\)/)
+  const r270 = buildJobLabelsHtml(job, components, 1, 1, 270)
+  assert.match(r270, /translateY\(100mm\) rotate\(-90deg\)/)
+})
+
+test('long series numbers are printed in one field instead of overflowing boxes', () => {
+  const html = buildJobLabelsHtml({ ...job, series_number: 'SER-A3-20261201-01' }, components, 1, 1)
+  assert.match(html, /<div class="text-value">SER-A3-20261201-01<\/div>/)
+  assert.match(buildJobLabelsHtml({ ...job, series_number: 'S0451' }, components, 1, 1), /<span>S<\/span><span>0<\/span>/)
 })

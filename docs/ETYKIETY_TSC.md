@@ -11,7 +11,9 @@ Układ etykiety odpowiada formularzowi FPS/PD/07-13.01:
 - nr zlecenia w kratkach (wypełniony), nr serii w kratkach (wypełniony, jeśli seria jest w zleceniu,
   w przeciwnym razie pusty do wpisania ręcznie),
 - kwadratowy kod QR z ostatnio wpisanymi seriami wszystkich półfabrykatów (12 standardowych + 8 stacji drenu),
-- pola: czytelny podpis, data, pieczątka KJ.
+- pola: czytelny podpis (wypełniony imieniem i nazwiskiem operatora zlecenia), data (data startu zlecenia),
+  pieczątka KJ (puste).
+- długi nr serii (ponad 12 znaków, np. `SER-A3-20261201-01`) jest drukowany jednym polem zamiast w kratkach.
 
 Treść kodu QR (ASCII, polskie litery zamienione na łacińskie, bo skanery-klawiatury gubią diakrytyki),
 jedna linia na pozycję; brak serii = `-`:
@@ -38,6 +40,13 @@ Można wydrukować dowolny zakres numerów, np. ponownie samą etykietę nr 5.
    - Skala: **Domyślna (100%)**,
    - Nagłówki i stopki: **wyłączone**.
    Przeglądarka zapamięta te ustawienia.
+
+## Etykieta drukuje się wzdłuż rolki (na dwóch etykietach)
+
+Przeglądarka wysyła stronę 100 × 80 mm jako „poziomą” i niektóre sterowniki TSC obracają ją o 90°.
+Wtedy treść idzie wzdłuż rolki i wchodzi na następną etykietę. W panelu drukowania w MargoLine
+wybierz **Obrót wydruku → 90°** (albo 270°, jeśli etykieta wyjdzie do góry nogami).
+Wybór jest zapamiętywany na danym komputerze.
 
 Jeśli wydruk jest przesunięty albo pojawia się pusta etykieta między wydrukami, sprawdź,
 czy rozmiar papieru w sterowniku to dokładnie 100 × 80 mm i czy wykonano kalibrację.

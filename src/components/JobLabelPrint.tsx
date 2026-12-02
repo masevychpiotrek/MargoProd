@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Printer } from 'lucide-react'
-import { printJobLabels, normalizeLabelRange, type JobLabelData, type LabelComponent } from '@/lib/labelPrint'
+import { printJobLabels, normalizeLabelRange, loadLabelRotation, saveLabelRotation, LABEL_ROTATIONS, type JobLabelData, type LabelComponent, type LabelRotation } from '@/lib/labelPrint'
 
 // Przycisk + panel wyboru zakresu etykiet półfabrykatu (FPS/PD/07-13.01) do wydruku na drukarce TSC (100 x 80 mm).
 export default function JobLabelPrint({ job, components }: { job: JobLabelData; components: LabelComponent[] }) {
@@ -9,6 +9,7 @@ export default function JobLabelPrint({ job, components }: { job: JobLabelData; 
   const [to, setTo] = useState(String(job.label_count))
   const [error, setError] = useState('')
   const [printing, setPrinting] = useState(false)
+  const [rotation, setRotation] = useState<LabelRotation>(loadLabelRotation)
 
   const openPanel = () => {
     setFrom('1')
@@ -22,7 +23,7 @@ export default function JobLabelPrint({ job, components }: { job: JobLabelData; 
     try {
       const range = normalizeLabelRange(Number(from), Number(to), job.label_count)
       setPrinting(true)
-      await printJobLabels(job, components, range.from, range.to)
+      await printJobLabels(job, components, range.from, range.to, rotation)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Nie udało się wydrukować etykiet.')
     } finally {
@@ -54,6 +55,13 @@ export default function JobLabelPrint({ job, components }: { job: JobLabelData; 
           <input type="number" min={1} max={job.label_count} step={1} className="input mt-1" value={to} onChange={e => setTo(e.target.value)} />
         </label>
       </div>
+      <label className="label block">Obrót wydruku (zapamiętywany na tym komputerze)
+        <select className="input mt-1" value={rotation} onChange={e => { const r = Number(e.target.value) as LabelRotation; setRotation(r); saveLabelRotation(r) }}>
+          {LABEL_ROTATIONS.map(r => (
+            <option key={r} value={r}>{r === 0 ? 'Bez obrotu (standard)' : `Obrót o ${r}° — gdy etykieta drukuje się wzdłuż rolki`}</option>
+          ))}
+        </select>
+      </label>
       {missing > 0 && (
         <p className="text-xs text-amber-300">Brak wpisanej serii dla {missing} z {components.length} półfabrykatów — w kodzie QR będą oznaczone „-”.</p>
       )}

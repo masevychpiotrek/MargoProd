@@ -10,6 +10,7 @@ export const LABEL_FORM_CODE = 'FPS/PD/07-13.01'
 const DOT_MM = 25.4 / 300 // jeden punkt głowicy 300 dpi
 const QR_MAX_MM = 36
 const BOX_COUNT = 10
+const MAX_BOX_CHARS = 12
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -73,6 +74,36 @@ export interface JobLabelData {
   label_count: number
   multiplier: number
   machineName: string
+  operatorName: string
+  started_at: string
+}
+
+/**
+ * Obrót etykiety na stronie. Przeglądarka wysyła stronę 100 x 80 mm jako „poziomą” i część sterowników TSC
+ * obraca ją wtedy o 90°, przez co treść wychodzi wzdłuż rolki na dwie etykiety. Dla takich stanowisk
+ * strona jest wysyłana jako pionowa 80 x 100 mm z treścią obróconą o 90° lub 270°.
+ */
+export type LabelRotation = 0 | 90 | 270
+export const LABEL_ROTATIONS: LabelRotation[] = [0, 90, 270]
+const ROTATION_STORAGE_KEY = 'margoline.labelRotation'
+
+export function loadLabelRotation(): LabelRotation {
+  try {
+    const value = Number(localStorage.getItem(ROTATION_STORAGE_KEY))
+    return (LABEL_ROTATIONS as number[]).includes(value) ? value as LabelRotation : 0
+  } catch {
+    return 0
+  }
+}
+
+export function saveLabelRotation(rotation: LabelRotation) {
+  try { localStorage.setItem(ROTATION_STORAGE_KEY, String(rotation)) } catch { /* tryb prywatny — trudno */ }
+}
+
+function formatLabelDate(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 export function normalizeLabelRange(from: number, to: number, total: number): { from: number; to: number } {
@@ -84,6 +115,8 @@ export function normalizeLabelRange(from: number, to: number, total: number): { 
 
 function boxes(value: string | null | undefined): string {
   const chars = [...(value?.trim() ?? '')]
+  // Długie numery (np. SER-A3-20261201-01) nie mieszczą się czytelnie w kratkach — drukujemy je jednym polem.
+  if (chars.length > MAX_BOX_CHARS) return `<div class="text-value">${escapeHtml(chars.join(''))}</div>`
   const count = Math.max(BOX_COUNT, chars.length)
   return `<div class="boxes" style="grid-template-columns:repeat(${count},1fr)">${
     Array.from({ length: count }, (_, i) => `<span>${escapeHtml(chars[i] ?? '')}</span>`).join('')
@@ -103,27 +136,33 @@ function labelHtml(job: JobLabelData, index: number, qr: string): string {
     <div class="qr">${qr}</div>
   </div>
   <div class="bottom">
-    <div class="sign"><div class="cap">Czytelny podpis</div></div>
-    <div class="date"><div class="cap">Data</div></div>
+    <div class="sign"><div class="cap">Czytelny podpis</div><div class="val">${e(job.operatorName)}</div></div>
+    <div class="date"><div class="cap">Data</div><div class="val">${e(formatLabelDate(job.started_at))}</div></div>
     <div class="kj"><div class="cap">Pieczątka KJ</div></div>
   </div>
 </section>`
 }
 
 /** Pełny dokument HTML z etykietami od `from` do `to` (numeracja 1..label_count). */
-export function buildJobLabelsHtml(job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count): string {
+export function buildJobLabelsHtml(job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count, rotation: LabelRotation = 0): string {
   const range = normalizeLabelRange(from, to, job.label_count)
   const qr = qrSvg(jobQrText(job, components), QR_MAX_MM)
   const labels: string[] = []
-  for (let i = range.from; i <= range.to; i++) labels.push(labelHtml(job, i, qr))
+  for (let i = range.from; i <= range.to; i++) labels.push(`<div class="page">${labelHtml(job, i, qr)}</div>`)
+  const rotated = rotation !== 0
+  const pageW = rotated ? LABEL_HEIGHT_MM : LABEL_WIDTH_MM
+  const pageH = rotated ? LABEL_WIDTH_MM : LABEL_HEIGHT_MM
+  const transform = rotation === 90 ? `translateX(${LABEL_HEIGHT_MM}mm) rotate(90deg)`
+    : rotation === 270 ? `translateY(${LABEL_WIDTH_MM}mm) rotate(-90deg)` : 'none'
   return `<!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><title>Etykiety ${escapeHtml(job.order_number)}</title>
 <style>
-  @page { size: ${LABEL_WIDTH_MM}mm ${LABEL_HEIGHT_MM}mm; margin: 0; }
+  @page { size: ${pageW}mm ${pageH}mm; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: #fff; color: #000; font-family: 'Segoe UI', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .label { width: ${LABEL_WIDTH_MM}mm; height: ${LABEL_HEIGHT_MM}mm; padding: 2mm; display: flex; flex-direction: column; gap: 1.2mm; overflow: hidden; page-break-after: always; break-after: page; border: 0.5mm solid #000; }
-  .label:last-child { page-break-after: auto; break-after: auto; }
+  .page { width: ${pageW}mm; height: ${pageH}mm; overflow: hidden; position: relative; page-break-after: always; break-after: page; }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+  .label { position: absolute; top: 0; left: 0; transform-origin: 0 0; transform: ${transform}; width: ${LABEL_WIDTH_MM}mm; height: ${LABEL_HEIGHT_MM}mm; padding: 2mm; display: flex; flex-direction: column; gap: 1.2mm; overflow: hidden; border: 0.5mm solid #000; }
   .head { display: flex; align-items: center; gap: 3mm; font-size: 10pt; }
   .head .form { font-size: 8pt; }
   .head .no { margin-left: auto; font-size: 8.5pt; font-weight: bold; display: flex; align-items: center; gap: 1mm; }
@@ -137,20 +176,23 @@ export function buildJobLabelsHtml(job: JobLabelData, components: LabelComponent
   .cap { font-weight: bold; font-size: 9pt; line-height: 1.2; }
   .boxes { display: grid; gap: 0.6mm; margin-top: 0.4mm; }
   .boxes span { border: 0.4mm solid #000; height: 8.5mm; display: flex; align-items: center; justify-content: center; font-size: 12pt; font-family: 'Segoe UI', Arial, sans-serif; overflow: hidden; }
+  .text-value { border: 0.4mm solid #000; height: 8.5mm; margin-top: 0.4mm; display: flex; align-items: center; padding: 0 1.5mm; font-size: 13pt; font-weight: bold; letter-spacing: 0.2mm; white-space: nowrap; overflow: hidden; }
   .qr { width: ${QR_MAX_MM}mm; height: ${QR_MAX_MM}mm; display: flex; align-items: center; justify-content: center; }
   .qr svg { display: block; fill: #000; }
   .bottom { flex: 1; display: flex; gap: 1.5mm; min-height: 0; }
   .bottom > div { border: 0.5mm solid #000; padding: 0.6mm 1mm; }
-  .sign { flex: 1; } .date { width: 22mm; } .kj { width: ${QR_MAX_MM}mm; }
-  @media screen { body { background: #888; padding: 8mm; } .label { background: #fff; margin: 0 auto 6mm; } }
+  .val { font-size: 11pt; font-weight: bold; margin-top: 1mm; line-height: 1.15; overflow-wrap: anywhere; }
+  .date .val { font-size: 10.5pt; white-space: nowrap; }
+  .sign { flex: 1; min-width: 0; } .date { width: 24mm; } .kj { width: ${QR_MAX_MM}mm; }
+  @media screen { body { background: #888; padding: 8mm; } .page { background: #fff; margin: 0 auto 6mm; } }
 </style></head><body>
 ${labels.join('\n')}
 </body></html>`
 }
 
 /** Drukuje etykiety przez ukryty iframe (okno druku przeglądarki → sterownik TSC). */
-export function printJobLabels(job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count): Promise<void> {
-  const html = buildJobLabelsHtml(job, components, from, to)
+export function printJobLabels(job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count, rotation: LabelRotation = 0): Promise<void> {
+  const html = buildJobLabelsHtml(job, components, from, to, rotation)
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe')
     frame.setAttribute('aria-hidden', 'true')
