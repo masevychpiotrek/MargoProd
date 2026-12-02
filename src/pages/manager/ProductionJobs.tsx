@@ -745,7 +745,7 @@ export default function ManagerProductionJobs() {
                   </div>
                 )}
 
-                <JobLabelPrint key={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', operatorName: one(selectedJob.operator)?.full_name ?? '—' }} />
+                <JobLabelPrint key={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—' }} components={components} />
 
                 <button onClick={handleCopy} className="btn-primary w-full py-3">
                   {copyStatus === 'ok' ? 'Skopiowano ✓' : copyStatus === 'fail' ? 'Nie udało się skopiować — zaznacz poniżej' : 'Kopiuj dane zlecenia'}

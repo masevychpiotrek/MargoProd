@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Printer } from 'lucide-react'
-import { printJobLabels, normalizeLabelRange, type JobLabelData } from '@/lib/labelPrint'
+import { printJobLabels, normalizeLabelRange, type JobLabelData, type LabelComponent } from '@/lib/labelPrint'
 
-// Przycisk + panel wyboru zakresu etykiet zlecenia do wydruku na drukarce TSC (100 x 80 mm).
-export default function JobLabelPrint({ job }: { job: JobLabelData }) {
+// Przycisk + panel wyboru zakresu etykiet półfabrykatu (FPS/PD/07-13.01) do wydruku na drukarce TSC (100 x 80 mm).
+export default function JobLabelPrint({ job, components }: { job: JobLabelData; components: LabelComponent[] }) {
   const [open, setOpen] = useState(false)
   const [from, setFrom] = useState('1')
   const [to, setTo] = useState(String(job.label_count))
@@ -22,7 +22,7 @@ export default function JobLabelPrint({ job }: { job: JobLabelData }) {
     try {
       const range = normalizeLabelRange(Number(from), Number(to), job.label_count)
       setPrinting(true)
-      await printJobLabels(job, range.from, range.to)
+      await printJobLabels(job, components, range.from, range.to)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Nie udało się wydrukować etykiet.')
     } finally {
@@ -39,6 +39,7 @@ export default function JobLabelPrint({ job }: { job: JobLabelData }) {
   }
 
   const count = Number(to) - Number(from) + 1
+  const missing = components.filter(c => !c.batch_number?.trim()).length
   return (
     <div className="rounded-xl border border-navy-700 p-4 space-y-3">
       <div className="flex items-center justify-between">
@@ -53,8 +54,11 @@ export default function JobLabelPrint({ job }: { job: JobLabelData }) {
           <input type="number" min={1} max={job.label_count} step={1} className="input mt-1" value={to} onChange={e => setTo(e.target.value)} />
         </label>
       </div>
+      {missing > 0 && (
+        <p className="text-xs text-amber-300">Brak wpisanej serii dla {missing} z {components.length} półfabrykatów — w kodzie QR będą oznaczone „-”.</p>
+      )}
       <p className="text-xs text-navy-400">
-        W oknie druku wybierz drukarkę TSC. Etykiety mają numerację 1–{job.label_count}, więc uszkodzoną możesz wydrukować ponownie, podając jej numer w obu polach.
+        Kod QR zawiera ostatnio wpisane serie wszystkich półfabrykatów zlecenia. W oknie druku wybierz drukarkę TSC. Etykiety mają numerację 1–{job.label_count}, więc uszkodzoną możesz wydrukować ponownie, podając jej numer w obu polach.
       </p>
       {error && <p className="text-sm text-red-300">{error}</p>}
       <button type="button" onClick={handlePrint} disabled={printing} className="btn-primary w-full py-3 disabled:opacity-40">

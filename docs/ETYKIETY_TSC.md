@@ -1,23 +1,36 @@
-# Drukowanie etykiet zlecenia IS PRO na drukarkach TSC
+# Drukowanie etykiet półfabrykatu (FPS/PD/07-13.01) na drukarkach TSC
 
-MargoLine drukuje etykiety zlecenia produkcyjnego (100 × 80 mm, 300 dpi) przez zwykłe okno druku
-przeglądarki. Drukarka TSC jest podłączona przez USB i obsługiwana przez sterownik Windows,
+MargoLine drukuje etykiety półfabrykatu zlecenia IS PRO (100 × 80 mm, 300 dpi) przez zwykłe okno
+druku przeglądarki. Drukarka TSC jest podłączona przez USB i obsługiwana przez sterownik Windows,
 więc nie trzeba instalować żadnego agenta.
 
-Gdzie jest przycisk **Drukuj etykiety (TSC)**:
-- operator: *Zlecenie produkcyjne* (pod listą wymian, nad „Skopiuj podgląd zlecenia”),
-- kierownik: *Zlecenia produkcyjne* → szczegóły zlecenia.
+Przycisk **Drukuj etykiety (TSC)** jest tylko u kierownika: *Zlecenia produkcyjne* → szczegóły zlecenia.
 
-Na etykiecie są: asortyment, nr zlecenia, seria, numer etykiety `n / liczba etykiet`, ilość szt.
-(przelicznik), automat, zmiana, operator, data startu oraz kod Code 128 z numerem serii
-(albo z numerem zlecenia, jeśli seria nie jest wpisana). Można wydrukować dowolny zakres,
-np. ponownie samą etykietę nr 5.
+Układ etykiety odpowiada formularzowi FPS/PD/07-13.01:
+- nazwa półfabrykatu (asortyment + automat), przelicznik (np. `700x`), nr etykiety `n`,
+- nr zlecenia w kratkach (wypełniony), nr serii w kratkach (wypełniony, jeśli seria jest w zleceniu,
+  w przeciwnym razie pusty do wpisania ręcznie),
+- kwadratowy kod QR z ostatnio wpisanymi seriami wszystkich półfabrykatów (12 standardowych + 8 stacji drenu),
+- pola: czytelny podpis, data, pieczątka KJ.
+
+Treść kodu QR (ASCII, polskie litery zamienione na łacińskie, bo skanery-klawiatury gubią diakrytyki),
+jedna linia na pozycję; brak serii = `-`:
+
+```
+ZLEC: Z/41/11/26
+SERIA: -
+Oslonka igly biorczej: 2611100/0
+...
+Dren Stacja 4 - prawa: DR-5507
+```
+
+Można wydrukować dowolny zakres numerów, np. ponownie samą etykietę nr 5.
 
 ## Jednorazowa konfiguracja stanowiska
 
 1. Zainstaluj sterownik TSC (Seagull / TSC Windows Driver) dla modelu drukarki.
 2. *Ustawienia drukarki → Preferencje drukowania → Strona*: utwórz papier **100 × 80 mm**
-   i ustaw go jako domyślny. Orientacja: pionowa.
+   i ustaw go jako domyślny. Orientacja: pozioma szerokość 100 mm (tak jak etykieta w rolce).
 3. *Opcje*: ustaw szybkość, zaczernienie (darkness) i typ nośnika (przerwa / znacznik) tak, jak
    dla obecnych etykiet; wykonaj kalibrację nośnika.
 4. W oknie druku przeglądarki (Chrome/Edge) przy pierwszym wydruku wybierz drukarkę TSC i ustaw:
@@ -29,5 +42,5 @@ np. ponownie samą etykietę nr 5.
 Jeśli wydruk jest przesunięty albo pojawia się pusta etykieta między wydrukami, sprawdź,
 czy rozmiar papieru w sterowniku to dokładnie 100 × 80 mm i czy wykonano kalibrację.
 
-Kod: `src/lib/labelPrint.ts` (Code 128 i układ etykiety), `src/components/JobLabelPrint.tsx`,
+Kod: `src/lib/labelPrint.ts` (kod QR i układ etykiety), `src/components/JobLabelPrint.tsx`,
 test: `node --test tests/label-print.test.mjs`.

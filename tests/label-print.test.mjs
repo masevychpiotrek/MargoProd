@@ -1,63 +1,84 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import ts from 'typescript'
 import zxing from '@zxing/library'
 
+// Moduł jest transpilowany do CommonJS, żeby `import qrcode from 'qrcode-generator'` rozwiązał się z node_modules.
+const require = createRequire(import.meta.url)
 const source = ts.transpileModule(fs.readFileSync(new URL('../src/lib/labelPrint.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.ES2020, target: ts.ScriptTarget.ES2020 }
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true }
 }).outputText
-const lib = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
-const { BitArray, Code128Reader } = zxing
+const lib = { exports: {} }
+new Function('require', 'module', 'exports', source)(require, lib, lib.exports)
+const { jobQrText, qrMatrix, buildJobLabelsHtml, normalizeLabelRange, toAscii } = lib.exports
+const { BinaryBitmap, HybridBinarizer, QRCodeReader, RGBLuminanceSource } = zxing
 
-function decode(text) {
-  const widths = lib.code128Widths(text)
-  const row = [...Array(10).fill(false)]
-  widths.forEach((w, i) => { for (let k = 0; k < w; k++) row.push(i % 2 === 0) })
-  row.push(...Array(10).fill(false))
-  const bits = new BitArray(row.length)
-  row.forEach((on, i) => { if (on) bits.set(i) })
-  return new Code128Reader().decodeRow(0, bits, new Map()).getText()
+// Rysuje macierz jako obraz w skali szarości i dekoduje go pełnym czytnikiem QR (detekcja + dekodowanie).
+function decodeQr(text) {
+  const matrix = qrMatrix(text)
+  const scale = 4, quiet = 4, size = (matrix.length + quiet * 2) * scale
+  const pixels = new Uint8ClampedArray(size * size).fill(255)
+  matrix.forEach((row, r) => row.forEach((dark, c) => {
+    if (!dark) return
+    for (let y = 0; y < scale; y++) for (let x = 0; x < scale; x++) {
+      pixels[((r + quiet) * scale + y) * size + (c + quiet) * scale + x] = 0
+    }
+  }))
+  const bitmap = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(pixels, size, size)))
+  return new QRCodeReader().decode(bitmap).getText()
 }
-
-test('Code 128 round-trips through the ZXing reader used by the dren scanner', () => {
-  for (const text of ['Z/12/03/2026', 'S-2026-0451', '123456', '12345', 'abc DEF 09']) {
-    assert.equal(decode(text), text)
-  }
-})
-
-test('every Code 128 symbol has 11 modules (stop 13)', () => {
-  const values = lib.code128Values('Ab1')
-  const widths = lib.code128Widths('Ab1')
-  assert.equal(widths.reduce((a, b) => a + b, 0), (values.length - 1) * 11 + 13)
-})
-
-test('rejects non-ASCII barcode content and invalid ranges', () => {
-  assert.throws(() => lib.code128Values('ŁÓDŹ'), /ASCII/)
-  assert.throws(() => lib.normalizeLabelRange(0, 3, 5), /1–5/)
-  assert.throws(() => lib.normalizeLabelRange(4, 3, 5), /1–5/)
-  assert.throws(() => lib.normalizeLabelRange(1, 6, 5), /1–5/)
-  assert.deepEqual(lib.normalizeLabelRange(2, 2, 5), { from: 2, to: 2 })
-})
 
 const job = {
-  order_number: 'Z/7/12/2026', series_number: 'S0451', assortment_name: 'IS PRO AIR PASS 180 cm',
-  label_count: 12, multiplier: 650, calculated_qty: 7800, started_at: '2026-12-02T06:10:00Z',
-  shift_type: 'I', machineName: 'IS PRO 2', operatorName: 'Jan <Test>'
+  order_number: 'Z/41/11/26', series_number: null, assortment_name: 'IS PRO SAFETY 180 cm',
+  label_count: 12, multiplier: 700, machineName: 'Aut4'
 }
+const labels = ['Osłonka igły biorczej', 'Zatyczka odpowietrznika', 'Igła biorcza', 'Komora kroplowa', 'Osłonka łącznika luer lock',
+  'Łącznik luer lock', 'Regulator przepływu', 'Rolka regulatora przepływu', 'Taśma zabezpieczająca', 'Filtr powietrza', 'Filtr płynu', 'Rozpuszczalnik']
+const components = [
+  ...labels.map((component_label, i) => ({ component_label, is_dren: false, batch_number: `B${2026110 + i}/${i}`, sort_order: i + 1 })),
+  ...Array.from({ length: 8 }, (_, i) => ({ component_label: `Stacja ${Math.floor(i / 2) + 1} — ${i % 2 ? 'prawa' : 'lewa'}`, is_dren: true, batch_number: i === 7 ? null : `DR-${5500 + i}`, sort_order: 13 + i }))
+]
 
-test('builds one 100x80 mm page per label with numbering and escaped text', () => {
-  const html = lib.buildJobLabelsHtml(job, 3, 5)
-  assert.match(html, /@page \{ size: 100mm 80mm; margin: 0; \}/)
-  assert.equal(html.match(/<section class="label">/g).length, 3)
-  assert.match(html, /3 \/ 12/)
-  assert.match(html, /5 \/ 12/)
-  assert.doesNotMatch(html, /2 \/ 12/)
-  assert.match(html, /Jan &lt;Test&gt;/)
-  assert.match(html, /aria-label="S0451"/)
+test('QR holds the order and the latest batch of every component, in ASCII', () => {
+  const text = jobQrText(job, [...components].reverse())
+  const lines = text.split('\n')
+  assert.equal(lines[0], 'ZLEC: Z/41/11/26')
+  assert.equal(lines[1], 'SERIA: -')
+  assert.equal(lines[2], 'Oslonka igly biorczej: B2026110/0')
+  assert.equal(lines[6], 'Oslonka lacznika luer lock: B2026114/4')
+  assert.equal(lines.at(-1), 'Dren Stacja 4 - prawa: -')
+  assert.equal(lines.length, 2 + components.length)
+  assert.match(text, /^[\x20-\x7e\n]+$/)
 })
 
-test('falls back to the order number when the job has no series', () => {
-  assert.equal(lib.jobLabelBarcodeText({ ...job, series_number: null }), 'Z/7/12/2026')
-  assert.equal(lib.jobLabelBarcodeText({ ...job, series_number: '  ' }), 'Z/7/12/2026')
+test('full QR with 20 components decodes back to the same text', () => {
+  const text = jobQrText({ ...job, series_number: '0451/26' }, components)
+  assert.equal(decodeQr(text), text)
+})
+
+test('full label QR still fits on the label at 300 dpi', () => {
+  assert.doesNotThrow(() => buildJobLabelsHtml(job, components.map(c => ({ ...c, batch_number: `${c.batch_number ?? ''}-LONG-SERIES-NUMBER` }))))
+})
+
+test('builds one 100x80 mm FPS/PD/07-13.01 page per label with numbering and boxes', () => {
+  const html = buildJobLabelsHtml({ ...job, assortment_name: 'IS <PRO>' }, components, 3, 5)
+  assert.match(html, /@page \{ size: 100mm 80mm; margin: 0; \}/)
+  assert.equal(html.match(/<section class="label">/g).length, 3)
+  for (const n of [3, 4, 5]) assert.match(html, new RegExp(`Nr etykiety <i>${n}</i>`))
+  assert.doesNotMatch(html, /Nr etykiety <i>2<\/i>/)
+  assert.match(html, /FPS\/PD\/07-13\.01/)
+  assert.match(html, /IS &lt;PRO&gt; Aut4/)
+  assert.match(html, /700x/)
+  assert.match(html, /Pieczątka KJ/)
+  assert.match(html, /<span>Z<\/span><span>\/<\/span><span>4<\/span><span>1<\/span>/)
+})
+
+test('rejects invalid ranges and transliterates Polish letters', () => {
+  assert.throws(() => normalizeLabelRange(0, 3, 5), /1–5/)
+  assert.throws(() => normalizeLabelRange(4, 3, 5), /1–5/)
+  assert.throws(() => normalizeLabelRange(1, 6, 5), /1–5/)
+  assert.deepEqual(normalizeLabelRange(2, 2, 5), { from: 2, to: 2 })
+  assert.equal(toAscii('ŁĄCZNIK łódź — żółć'), 'LACZNIK lodz - zolc')
 })
