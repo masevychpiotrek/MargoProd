@@ -763,6 +763,9 @@ export interface ProductionJob {
   id: string
   order_number: string
   series_number: string | null
+  // Seria montażowa Z-XXXYY (migracja 085): numer dnia produkcyjnego automatu i kolejny pojemnik w tym dniu
+  production_day?: number | null
+  production_container?: number | null
   assortment_name: string
   assortment_length_cm: number
   label_count: number

@@ -15,15 +15,12 @@ Układ etykiety odpowiada formularzowi FPS/PD/07-13.01:
   pieczątka KJ (puste).
 - długi nr serii (ponad 12 znaków, np. `SER-A3-20261201-01`) jest drukowany jednym polem zamiast w kratkach.
 
-Treść kodu QR (ASCII, polskie litery zamienione na łacińskie, bo skanery-klawiatury gubią diakrytyki),
-jedna linia na pozycję; brak serii = `-`:
+Treść kodu QR jest w **jednej linii**, pozycje rozdzielone `; ` (skaner działający jak klawiatura
+zamienia nową linię na Enter i ucina odczyt). Tekst jest w ASCII — polskie litery zamienione na łacińskie,
+bo skanery-klawiatury gubią diakrytyki. Brak serii = `-`:
 
 ```
-ZLEC: Z/41/11/26
-SERIA: -
-Oslonka igly biorczej: 2611100/0
-...
-Dren Stacja 4 - prawa: DR-5507
+ZLEC: Z/05/12/26; SERIA: A-00302; Oslonka igly biorczej: 2611100/0; ...; Dren Stacja 4 - prawa: DR-5507
 ```
 
 Można wydrukować dowolny zakres numerów, np. ponownie samą etykietę nr 5.

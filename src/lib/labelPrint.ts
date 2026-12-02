@@ -27,7 +27,7 @@ export function toAscii(value: string): string {
     .replace(/ł/g, 'l').replace(/Ł/g, 'L')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[—–]/g, '-')
-    .replace(/[^\x20-\x7e\n]/g, '?')
+    .replace(/[^\x20-\x7e]/g, '?')
 }
 
 // ─── Kod QR ────────────────────────────────────────────────────────────────
@@ -39,14 +39,18 @@ export interface LabelComponent {
   sort_order: number
 }
 
-/** Treść kodu QR: nr zlecenia, seria i aktualna (ostatnio wpisana) seria każdego półfabrykatu. */
+/**
+ * Treść kodu QR: nr zlecenia, seria i aktualna (ostatnio wpisana) seria każdego półfabrykatu — w JEDNEJ linii,
+ * pozycje rozdzielone „; ”. Skaner działający jak klawiatura zamienia znak nowej linii na Enter, co ucina
+ * odczyt po pierwszej pozycji (i np. wysyła formularz).
+ */
 export function jobQrText(job: Pick<JobLabelData, 'order_number' | 'series_number'>, components: LabelComponent[]): string {
   const lines = [`ZLEC: ${job.order_number.trim()}`, `SERIA: ${job.series_number?.trim() || '-'}`]
   ;[...components].sort((a, b) => a.sort_order - b.sort_order).forEach(c => {
     const name = c.is_dren ? `Dren ${c.component_label}` : c.component_label
     lines.push(`${name}: ${c.batch_number?.trim() || '-'}`)
   })
-  return toAscii(lines.join('\n'))
+  return toAscii(lines.map(line => line.replace(/[\t\r\n;]+/g, ' ').trim()).join('; '))
 }
 
 /** Macierz modułów QR (true = ciemny), korekcja błędów M. */

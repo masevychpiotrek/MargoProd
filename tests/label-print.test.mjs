@@ -43,14 +43,15 @@ const components = [
 
 test('QR holds the order and the latest batch of every component, in ASCII', () => {
   const text = jobQrText(job, [...components].reverse())
-  const lines = text.split('\n')
+  assert.doesNotMatch(text, /[\r\n\t]/)
+  const lines = text.split('; ')
   assert.equal(lines[0], 'ZLEC: Z/41/11/26')
   assert.equal(lines[1], 'SERIA: -')
   assert.equal(lines[2], 'Oslonka igly biorczej: B2026110/0')
   assert.equal(lines[6], 'Oslonka lacznika luer lock: B2026114/4')
   assert.equal(lines.at(-1), 'Dren Stacja 4 - prawa: -')
   assert.equal(lines.length, 2 + components.length)
-  assert.match(text, /^[\x20-\x7e\n]+$/)
+  assert.match(text, /^[\x20-\x7e]+$/)
 })
 
 test('full QR with 20 components decodes back to the same text', () => {
@@ -104,4 +105,9 @@ test('long series numbers are printed in one field instead of overflowing boxes'
   const html = buildJobLabelsHtml({ ...job, series_number: 'SER-A3-20261201-01' }, components, 1, 1)
   assert.match(html, /<div class="text-value">SER-A3-20261201-01<\/div>/)
   assert.match(buildJobLabelsHtml({ ...job, series_number: 'S0451' }, components, 1, 1), /<span>S<\/span><span>0<\/span>/)
+})
+
+test('batch values with line breaks or semicolons cannot split the single-line QR', () => {
+  const text = jobQrText(job, [{ component_label: 'Igła biorcza', is_dren: false, batch_number: 'A1;\nB2', sort_order: 1 }])
+  assert.equal(text, 'ZLEC: Z/41/11/26; SERIA: -; Igla biorcza: A1 B2')
 })

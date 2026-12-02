@@ -77,6 +77,34 @@ export const DREN_COMPONENTS: ComponentDefinition[] = [
   { key: 'dren_st4_prawa', label: 'Stacja 4 — prawa', sort_order: 20 }
 ]
 
+// ─── Seria montażowa Z-XXXYY (instrukcja 5.3.3) ─────────────────────────────
+
+// A = EW/MA/03, B = EW/MA/04 — musi być zgodne z production_job_machine_letter() w migracji 085.
+export const ASSEMBLY_SERIES_LETTERS: Record<string, string> = { A3: 'A', A4: 'B' }
+
+export function assemblySeriesLetter(machineCode: string | null | undefined): string | null {
+  return (machineCode && ASSEMBLY_SERIES_LETTERS[machineCode.trim().toUpperCase()]) || null
+}
+
+export function formatProductionDay(day: number): string {
+  return day < 1000 ? String(day).padStart(3, '0') : String(day)
+}
+
+/** Podgląd serii (właściwy numer pojemnika YY nadaje baza przy starcie zlecenia). */
+export function formatAssemblySeries(letter: string, day: number, container: number): string {
+  return `${letter}-${formatProductionDay(day)}${container < 100 ? String(container).padStart(2, '0') : container}`
+}
+
+/** Walidacja numeru dnia produkcyjnego wpisanego przez operatora; zwraca komunikat błędu albo null. */
+export function productionDayError(value: string, lastDay: number | null): string | null {
+  const trimmed = value.trim()
+  if (!/^\d{1,4}$/.test(trimmed) || Number(trimmed) < 1) return 'Wpisz numer dnia produkcyjnego automatu (XXX), np. 003.'
+  if (lastDay !== null && Number(trimmed) < lastDay) {
+    return `Numer dnia nie może być mniejszy niż ostatnio użyty na tym automacie (${formatProductionDay(lastDay)}).`
+  }
+  return null
+}
+
 export function calculateQty(labelCount: number, multiplier: number): number {
   return labelCount * multiplier
 }
