@@ -31,8 +31,9 @@ export async function fetchJobContainers(jobId: string): Promise<ProductionJobCo
 }
 
 // Pojemnik = jedna etykieta zlecenia. Operator widzi bieżący dzień produkcyjny automatu i następną serię,
-// jednym przyciskiem nadaje ją pojemnikowi i drukuje etykietę. Dzień nadaje kierownik/admin (Konfiguracja maszyn),
-// operator przechodzi tylko na kolejny (+1). Duplikaty blokuje baza (migracja 088).
+// jednym przyciskiem nadaje ją pojemnikowi i drukuje etykietę. Dzień zmienia się sam o 6:00 (migracja 091),
+// poprawia go kierownik/admin. Duplikaty blokuje baza (migracja 088). Licznik „do końca zlecenia” maleje
+// z każdym pojemnikiem (1 etykieta = przelicznik sztuk).
 export default function ProductionContainers({ job, machine, components, operatorName, locked }: {
   job: ProductionJob
   machine: Pick<Machine, 'id' | 'code' | 'name'>
@@ -62,6 +63,13 @@ export default function ProductionContainers({ job, machine, components, operato
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void refresh() }, [job.id, machine.id])
+  // Drugi tablet / drugi operator na zmianie też nadaje pojemniki - licznik odświeża się sam.
+  useEffect(() => {
+    if (locked) return
+    const timer = window.setInterval(() => { void refresh() }, 30_000)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job.id, machine.id, locked])
 
   if (!status?.enabled || status.current_day == null) return null
   const day = status.current_day
@@ -98,12 +106,33 @@ export default function ProductionContainers({ job, machine, components, operato
   const missing = components.filter(c => !c.batch_number?.trim()).length
   const used = containers.length
   const full = used >= job.label_count
+  const leftLabels = Math.max(0, job.label_count - used)
+  const leftQty = leftLabels * job.multiplier
+  const donePct = job.label_count > 0 ? Math.min(100, Math.round((used / job.label_count) * 100)) : 0
 
   return (
     <div className="card space-y-3">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-bold text-white flex items-center gap-2"><PackagePlus className="w-4 h-4" /> Pojemniki</h3>
         <span className="text-xs text-navy-400 font-mono">{used} / {job.label_count} etykiet</span>
+      </div>
+
+      <div className="rounded-xl border-2 border-brand/40 bg-brand/5 p-3 space-y-2" aria-label="Do końca zlecenia">
+        <div className="text-xs font-bold tracking-wide text-navy-300">DO KOŃCA ZLECENIA</div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <div className="font-mono text-3xl font-bold text-white">{leftLabels.toLocaleString('pl-PL')}</div>
+            <div className="text-xs text-navy-400">etykiet (pojemników) z {job.label_count.toLocaleString('pl-PL')}</div>
+          </div>
+          <div>
+            <div className="font-mono text-3xl font-bold text-brand">{leftQty.toLocaleString('pl-PL')}</div>
+            <div className="text-xs text-navy-400">szt. z {(job.label_count * job.multiplier).toLocaleString('pl-PL')}</div>
+          </div>
+        </div>
+        <div className="h-2 rounded-full bg-navy-800 overflow-hidden" role="progressbar" aria-valuenow={donePct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full bg-brand transition-all" style={{ width: `${donePct}%` }} />
+        </div>
+        <div className="text-xs text-navy-400">Wykonano {used.toLocaleString('pl-PL')} etyk. · {(used * job.multiplier).toLocaleString('pl-PL')} szt. ({donePct}%)</div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">

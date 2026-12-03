@@ -87,3 +87,47 @@ test('Automat 4: operator cannot start an order, manager adds it, operator sees 
   await expect(operator.getByText('Z/04/12/26')).toHaveCount(0)
   await page.screenshot({ path: 'test-results/jobs-by-manager/flow.png', fullPage: true })
 })
+
+test('operator sees how many labels and pieces are left; the count goes down with every container', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-03T08:00:00Z') })
+  const db = await mockDb(page)
+  db.jobs.push({ id: 'job-1', order_number: 'Z/04/12/26', assortment_name: 'IS PRO SAFETY 180 cm', label_count: 3, multiplier: 650,
+    calculated_qty: 1950, machine_id: 'a4', status: 'active', started_at: '2026-12-03T07:00:00Z', series_number: null, shift_type: 'I' })
+  const containers: Record<string, unknown>[] = []
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' }
+  await page.route('http://127.0.0.1:4198/**', async route => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, body: '' })
+    const path = new URL(req.url()).pathname
+    const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object')
+    const body = (rows: unknown[]) => route.fulfill({ headers, body: JSON.stringify(single ? rows[0] ?? null : rows) })
+    if (path.endsWith('/app_feature_flags') || path.endsWith('/machine_label_settings')) return body([{ enabled: true }])
+    if (path.endsWith('/rpc/production_label_status')) {
+      return route.fulfill({ headers, body: JSON.stringify([{ enabled: true, series_prefix: null, current_day: 410, day_containers: containers.length,
+        next_series: `410${String(containers.length + 1).padStart(2, '0')}`, last_series: null }]) })
+    }
+    if (path.endsWith('/rpc/production_job_start_container')) {
+      const c = { id: `c${containers.length + 1}`, job_id: 'job-1', label_no: containers.length + 1, production_day: 410, container_no: containers.length + 1,
+        series_number: `410${String(containers.length + 1).padStart(2, '0')}`, batches: [], created_at: new Date().toISOString(), reprint_count: 0 }
+      containers.push(c)
+      return route.fulfill({ headers, body: JSON.stringify(c) })
+    }
+    if (path.endsWith('/production_job_containers')) return body(containers)
+    return route.fallback()
+  })
+  await page.goto('/tests/jobs-by-manager.html')
+  const operator = page.getByRole('region', { name: 'operator' })
+  const left = operator.getByLabel('Do końca zlecenia')
+  await expect(left).toContainText('3etykiet (pojemników) z 3')
+  await expect(left).toContainText('1950szt. z 1950')
+
+  await operator.getByRole('button', { name: /Nowy pojemnik/ }).click()
+  await expect(left).toContainText('2etykiet (pojemników) z 3')
+  await expect(left).toContainText('1300szt.')
+  await expect(left).toContainText('Wykonano 1 etyk. · 650 szt. (33%)')
+  await page.clock.runFor(31_000)
+  await operator.getByRole('button', { name: /Nowy pojemnik/ }).click()
+  await expect(left).toContainText('650szt.')
+  await expect(operator.getByRole('button', { name: /Nowy dzień produkcyjny/ })).toHaveCount(0)
+  await operator.getByLabel('Do końca zlecenia').screenshot({ path: 'test-results/jobs-by-manager/remaining.png' })
+})
