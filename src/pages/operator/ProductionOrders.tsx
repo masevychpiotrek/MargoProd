@@ -242,6 +242,16 @@ export default function OperatorProductionOrders() {
 
   useEffect(() => { load() }, [activeMachine?.id])
 
+  // Automat, na którym zlecenia zakłada kierownik (migracja 090): operator nie zakłada ani nie zmienia zlecenia.
+  // Ekran sam sprawdza co 20 s, czy kierownik dodał nowe zlecenie albo przezbroił automat (zakończył trwające).
+  const managerJobs = !!activeMachine?.jobs_by_manager
+  useEffect(() => {
+    if (!managerJobs) return
+    const timer = window.setInterval(() => { void load(true) }, 20_000)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [managerJobs, activeMachine?.id])
+
   // Po wejsciu na strone z juz rozpoczetym zleceniem, ustaw fokus od razu na
   // pierwsza pusta pozycje - operator moze zaczac wpisywac bez klikania.
   useEffect(() => {
@@ -553,7 +563,15 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
         <p className="text-navy-400 text-sm">{activeMachine.name} · Zmiana {activeShift.shift_type}</p>
       </div>
 
-      {(!job || showStartForm) && (
+      {managerJobs && (!job || isLocked) && (
+        <div className="card border-cyan-500/30 bg-cyan-500/5 text-sm text-cyan-100">
+          <div className="font-bold text-white mb-1">Zlecenia na tym automacie dodaje kierownik</div>
+          {job ? `Zlecenie ${job.order_number} jest zatwierdzone. ` : 'Na tym automacie nie ma trwającego zlecenia. '}
+          Gdy kierownik doda nowe zlecenie, pojawi się tutaj samo — wtedy wpisz serie półfabrykatów.
+        </div>
+      )}
+
+      {(!job || showStartForm) && !managerJobs && (
         <div className="card space-y-4">
           {job && (
             <div className="rounded-xl border border-navy-700 bg-navy-900 p-3 text-sm text-navy-300 flex items-center justify-between gap-3">
@@ -644,13 +662,13 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
         </div>
       )}
 
-      {job && !showStartForm && (
+      {job && (!showStartForm || managerJobs) && (
         <>
           <div className="card space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="card-title">Dane zlecenia</div>
               <div className="flex items-center gap-2">
-                {isLocked && (
+                {isLocked && !managerJobs && (
                   <button onClick={() => { setSelectedAssortment(''); setLabelCount(''); setOrderNumberPart(''); setOrderMonthPart(''); setOrderYearPart(''); setStartErrors([]); setShowStartForm(true) }} className="text-xs text-navy-400 hover:text-white underline">
                     Rozpocznij nowe zlecenie
                   </button>
@@ -691,7 +709,7 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
                 ) : (
                   <div className="flex items-center gap-2">
                     <div className="font-mono text-white">{job.order_number}</div>
-                    {!isLocked && orderNumberEditMinutesLeft(job.started_at) > 0 && (
+                    {!isLocked && !managerJobs && orderNumberEditMinutesLeft(job.started_at) > 0 && (
                       <button onClick={startEditOrderNumber} className="text-xs text-brand hover:text-brand-light underline"
                         title={`Poprawa literówki — jeszcze ${orderNumberEditMinutesLeft(job.started_at)} min`}>Popraw numer</button>
                     )}

@@ -39,6 +39,17 @@ export default function AdminMachines() {
     setTimeout(() => setMsg(''), 3000)
   }
 
+  const toggleJobsByManager = async (m: Machine) => {
+    const next = !m.jobs_by_manager
+    if (!window.confirm(next
+      ? `Na automacie ${m.name} zlecenia będzie zakładał tylko kierownik (Zlecenia produkcyjne → Nowe zlecenie na automat). Operator tylko wpisuje serie półfabrykatów i zatwierdza zlecenie. Włączyć?`
+      : `Wyłączyć? Operator na automacie ${m.name} znów sam zakłada zlecenia.`)) return
+    const { error } = await supabase.from('machines').update({ jobs_by_manager: next }).eq('id', m.id)
+    if (error) { setMsg(error.message.includes('jobs_by_manager') ? 'Brak kolumny w bazie — uruchom migrację 090.' : 'Błąd: ' + error.message); setTimeout(() => setMsg(''), 5000); return }
+    await logAudit('config_change', 'machines', m.id, { name: m.name, jobs_by_manager: !!m.jobs_by_manager }, { name: m.name, jobs_by_manager: next })
+    load()
+  }
+
   const toggleActive = async (m: Machine) => {
     await supabase.from('machines').update({ is_active: !m.is_active }).eq('id', m.id)
     await logAudit('config_change', 'machines', m.id, { name: m.name, is_active: m.is_active }, { name: m.name, is_active: !m.is_active })
@@ -108,6 +119,14 @@ export default function AdminMachines() {
                     </button>
                   </div>
                 )}
+
+                <label className="flex items-start gap-3 border-t border-navy-800 pt-3 mt-4 cursor-pointer">
+                  <input type="checkbox" checked={!!m.jobs_by_manager} onChange={() => toggleJobsByManager(m)} className="w-4 h-4 mt-0.5" />
+                  <span>
+                    <span className="text-sm font-bold text-white">Zlecenia zakłada tylko kierownik</span>
+                    <span className="block text-xs text-navy-400">Operator nie zakłada ani nie zmienia zlecenia — tylko wpisuje serie półfabrykatów do zlecenia dodanego przez kierownika i je zatwierdza.</span>
+                  </span>
+                </label>
 
                 <div className="mt-4"><MachineLabelSettings machineId={m.id} machineName={m.name} /></div>
               </div>

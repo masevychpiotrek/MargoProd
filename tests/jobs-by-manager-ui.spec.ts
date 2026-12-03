@@ -1,0 +1,89 @@
+import { test, expect, type Page } from '@playwright/test'
+
+type Job = Record<string, unknown> & { id: string; order_number: string; machine_id: string; status: string; started_at: string }
+
+// Atrapa bazy: zlecenia, półfabrykaty i funkcja production_job_create (z przezbrojeniem).
+async function mockDb(page: Page) {
+  const jobs: Job[] = []
+  const components: Record<string, unknown>[] = []
+  let clock = Date.parse('2026-12-03T08:00:00Z')
+  await page.route('http://127.0.0.1:4198/**', async route => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' }
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, body: '' })
+    const url = new URL(req.url())
+    const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object')
+    const reply = (rows: unknown[]) => route.fulfill({ headers, body: JSON.stringify(single ? rows[0] ?? null : rows) })
+    const path = url.pathname
+    if (path.endsWith('/rpc/production_job_create')) {
+      const b = req.postDataJSON()
+      const running = jobs.find(j => j.machine_id === b.p_machine && j.status === 'active')
+      if (running && !b.p_close_previous) return route.fulfill({ status: 400, headers, body: JSON.stringify({ message: `Na automacie trwa zlecenie ${running.order_number}.` }) })
+      if (running) running.status = 'confirmed'
+      clock += 60_000
+      const job: Job = { id: `job-${jobs.length + 1}`, order_number: b.p_order, assortment_name: b.p_assortment, label_count: b.p_labels, multiplier: 650,
+        calculated_qty: b.p_labels * 650, machine_id: b.p_machine, status: 'active', started_at: new Date(clock).toISOString(), series_number: null }
+      jobs.push(job)
+      ;['Igła biorcza', 'Stacja 1 — lewa'].forEach((label, i) => components.push({ id: `${job.id}-c${i}`, job_id: job.id, component_key: `k${i}`, component_label: label, is_dren: i === 1, batch_number: null, sort_order: i + 1, status: 'oczekuje' }))
+      return route.fulfill({ headers, body: JSON.stringify(job) })
+    }
+    if (path.endsWith('/machines')) return reply([{ id: 'a3', name: 'Automat 3', code: 'A3', jobs_by_manager: false }, { id: 'a4', name: 'Automat 4', code: 'A4', jobs_by_manager: true }])
+    if (path.endsWith('/production_jobs')) {
+      const m = url.searchParams.get('machine_id')?.replace('eq.', '')
+      const limit = Number(url.searchParams.get('limit') ?? Infinity)
+      return reply(jobs.filter(j => !m || j.machine_id === m).sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, limit))
+    }
+    if (path.endsWith('/production_job_components')) {
+      const id = url.searchParams.get('job_id')?.replace('eq.', '')
+      return reply(components.filter(c => c.job_id === id))
+    }
+    return reply([])
+  })
+  return { jobs }
+}
+
+test('Automat 4: operator cannot start an order, manager adds it, operator sees it and enters batches only', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-03T08:00:00Z') })
+  const db = await mockDb(page)
+  await page.goto('/tests/jobs-by-manager.html')
+  const operator = page.getByRole('region', { name: 'operator' })
+  const manager = page.getByRole('region', { name: 'kierownik' })
+
+  await expect(operator.getByText('Zlecenia na tym automacie dodaje kierownik')).toBeVisible()
+  await expect(operator.getByRole('button', { name: /Rozpocznij nowe zlecenie/ })).toHaveCount(0)
+  await expect(operator.getByText('Numer zlecenia')).toHaveCount(0)
+
+  await manager.getByRole('button', { name: 'Nowe zlecenie na automat' }).click()
+  await expect(manager.getByLabel('Automat')).toHaveValue('a4')   // domyślnie automat „od kierownika”
+  await manager.getByLabel('Numer zlecenia').fill('04/12/26')
+  await manager.getByLabel('Asortyment').selectOption('IS PRO SAFETY 180 cm')
+  await manager.getByLabel('Liczba etykiet').fill('159')
+  await expect(manager.getByText('103 350')).toBeVisible()
+  await manager.getByRole('button', { name: 'Dodaj zlecenie' }).click()
+  await expect(manager.getByText(/Zlecenie Z\/04\/12\/26 dodane na Automat 4/)).toBeVisible()
+  expect(db.jobs[0]).toMatchObject({ order_number: 'Z/04/12/26', assortment_name: 'IS PRO SAFETY 180 cm', label_count: 159 })
+
+  // ekran operatora sam odświeża się co 20 s
+  await page.clock.runFor(21_000)
+  await expect(operator.getByText('Z/04/12/26')).toBeVisible()
+  await expect(operator.getByText('Igła biorcza')).toBeVisible()
+  await expect(operator.getByText('Zlecenia na tym automacie dodaje kierownik')).toHaveCount(0)
+  await expect(operator.getByRole('button', { name: 'Popraw numer' })).toHaveCount(0)
+
+  // przezbrojenie: nowe zlecenie wymaga zaznaczenia zakończenia trwającego
+  await manager.getByRole('button', { name: 'Nowe zlecenie na automat' }).click()
+  await manager.getByLabel('Numer zlecenia').fill('Z/05/12/26')
+  await manager.getByLabel('Asortyment').selectOption('IS PRO 150 cm')
+  await manager.getByLabel('Liczba etykiet').fill('100')
+  await manager.getByRole('button', { name: 'Zakończ poprzednie i dodaj zlecenie' }).click()
+  await expect(manager.getByRole('alert')).toContainText('trwa zlecenie Z/04/12/26')
+  await manager.getByText(/Zakończ je \(zatwierdź\)/).click()
+  await manager.getByRole('button', { name: 'Zakończ poprzednie i dodaj zlecenie' }).click()
+  await expect(manager.getByText(/zakończono Z\/04\/12\/26/)).toBeVisible()
+  expect(db.jobs.map(j => [j.order_number, j.status])).toEqual([['Z/04/12/26', 'confirmed'], ['Z/05/12/26', 'active']])
+  // operator po chwili widzi nowe zlecenie zamiast zakończonego
+  await page.clock.runFor(21_000)
+  await expect(operator.getByText('Z/05/12/26')).toBeVisible()
+  await expect(operator.getByText('Z/04/12/26')).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/jobs-by-manager/flow.png', fullPage: true })
+})

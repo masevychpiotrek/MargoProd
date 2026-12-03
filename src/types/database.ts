@@ -63,6 +63,8 @@ export interface Machine {
   target_per_hour: number
   is_active: boolean
   description: string | null
+  /** Zlecenia na tym automacie zakłada tylko kierownik (migracja 090). */
+  jobs_by_manager?: boolean
   created_at: string
   updated_at: string
   deleted_at: string | null

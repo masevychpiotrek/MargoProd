@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import JobLabelPrint from '@/components/JobLabelPrint'
+import NewMachineJob from '@/components/manager/NewMachineJob'
 import { useLabelPrinting } from '@/hooks/useLabelPrinting'
 import { cn } from '@/lib/utils'
 import { ASSORTMENTS, calculateQty, collectComponentBatches, formatJobCopyText, STANDARD_COMPONENTS, DREN_COMPONENTS, productionJobPeriod, compareProductionJobs, formatBatchCell, batchCellHtml, formatDateTime } from '@/lib/productionJobs'
@@ -551,6 +552,8 @@ export default function ManagerProductionJobs() {
           <p className="text-navy-400 mt-1">{jobs.length} zleceń</p>
         </div>
       </div>
+
+      <NewMachineJob jobs={jobs} onCreated={() => { void load() }} />
 
       <div className="flex flex-wrap items-center gap-3">
         <select aria-label="Miesiąc z numeru zlecenia" value={filterMonth} onChange={e => setFilterMonth(e.target.value)} className="input w-auto">
