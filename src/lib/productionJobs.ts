@@ -80,19 +80,14 @@ export const DREN_COMPONENTS: ComponentDefinition[] = [
 // ─── Seria montażowa Z-XXXYY (instrukcja 5.3.3) ─────────────────────────────
 
 // A = EW/MA/03, B = EW/MA/04 — musi być zgodne z production_job_machine_letter() w migracji 085.
-export const ASSEMBLY_SERIES_LETTERS: Record<string, string> = { A3: 'A', A4: 'B' }
-
-export function assemblySeriesLetter(machineCode: string | null | undefined): string | null {
-  return (machineCode && ASSEMBLY_SERIES_LETTERS[machineCode.trim().toUpperCase()]) || null
-}
-
 export function formatProductionDay(day: number): string {
   return day < 1000 ? String(day).padStart(3, '0') : String(day)
 }
 
-/** Podgląd serii (właściwy numer pojemnika YY nadaje baza przy starcie zlecenia). */
-export function formatAssemblySeries(letter: string, day: number, container: number): string {
-  return `${letter}-${formatProductionDay(day)}${container < 100 ? String(container).padStart(2, '0') : container}`
+/** Seria pojemnika jak w bazie (production_label_series): [litera-]XXXYY; litera automatu jest opcjonalna. */
+export function formatAssemblySeries(prefix: string | null | undefined, day: number, container: number): string {
+  const head = prefix?.trim() ? `${prefix.trim().toUpperCase()}-` : ''
+  return `${head}${formatProductionDay(day)}${container < 100 ? String(container).padStart(2, '0') : container}`
 }
 
 /** Walidacja numeru dnia produkcyjnego wpisanego przez operatora; zwraca komunikat błędu albo null. */

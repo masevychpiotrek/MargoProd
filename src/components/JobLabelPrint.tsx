@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fetchJobContainers, toLabelContainer } from '@/components/operator/ProductionContainers'
+import { fetchJobContainers, markContainerReprinted, toLabelContainer } from '@/components/operator/ProductionContainers'
 import { Printer } from 'lucide-react'
 import { printJobLabels, normalizeLabelRange, loadLabelRotation, saveLabelRotation, LABEL_ROTATIONS, type JobLabelData, type LabelComponent, type LabelRotation } from '@/lib/labelPrint'
 
@@ -26,8 +26,14 @@ export default function JobLabelPrint({ jobId, job, components }: { jobId: strin
       setPrinting(true)
       // Etykiety rozpoczętych pojemników dostają ich serię Z-XXXYY; pozostałe mają puste kratki „Nr serii”.
       // Brak tabeli pojemników (migracja 086 jeszcze nie wdrożona) nie może blokować wydruku — wtedy puste kratki.
-      const containers = (await fetchJobContainers(jobId).catch(() => [])).map(toLabelContainer)
-      await printJobLabels(job, components, range.from, range.to, rotation, containers)
+      const list = await fetchJobContainers(jobId).catch(() => [])
+      // Etykiety już nadanych pojemników to duplikaty - drukujemy je jako „KOPIA” i liczymy w bazie.
+      const copies = list.filter(c => c.label_no >= range.from && c.label_no <= range.to)
+      if (copies.length > 0 && !window.confirm(
+        `${copies.length} z wybranych etykiet ma już nadaną serię (${copies.map(c => c.series_number).join(', ')}). ` +
+        'Zostaną wydrukowane jako „KOPIA”. Kontynuować?')) return
+      await Promise.all(copies.map(c => markContainerReprinted(c.id)))
+      await printJobLabels(job, components, range.from, range.to, rotation, list.map(c => toLabelContainer(c, true)))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Nie udało się wydrukować etykiet.')
     } finally {

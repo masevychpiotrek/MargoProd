@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase, logAudit } from '@/lib/supabase'
 import type { Machine } from '@/types/database'
+import MachineLabelSettings from '@/components/admin/MachineLabelSettings'
 
 export default function AdminMachines() {
   const [machines, setMachines] = useState<Machine[]>([])
@@ -107,6 +108,8 @@ export default function AdminMachines() {
                     </button>
                   </div>
                 )}
+
+                <div className="mt-4"><MachineLabelSettings machineId={m.id} machineName={m.name} /></div>
               </div>
             )
           })}

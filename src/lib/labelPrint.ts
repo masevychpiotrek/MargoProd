@@ -118,6 +118,8 @@ export interface LabelContainer {
   batches: LabelComponent[]
   created_at: string
   operatorName?: string
+  /** Ponowny wydruk już nadanej etykiety - w nagłówku drukowane „KOPIA”. */
+  copy?: boolean
 }
 
 function formatLabelDate(iso: string): string {
@@ -143,12 +145,12 @@ function boxes(value: string | null | undefined): string {
   }</div>`
 }
 
-interface LabelItem { labelNo: number; series: string | null; qr: string; operatorName: string; date: string }
+interface LabelItem { labelNo: number; series: string | null; qr: string; operatorName: string; date: string; copy?: boolean }
 
-function labelHtml(job: JobLabelData, { labelNo: index, series, qr, operatorName, date }: LabelItem): string {
+function labelHtml(job: JobLabelData, { labelNo: index, series, qr, operatorName, date, copy }: LabelItem): string {
   const e = escapeHtml
   return `<section class="label">
-  <div class="head"><b>Nazwa półfabrykatu</b><span class="form">${LABEL_FORM_CODE}</span><span class="no">Nr etykiety <i>${index}</i></span></div>
+  <div class="head"><b>Nazwa półfabrykatu</b><span class="form">${LABEL_FORM_CODE}</span><span class="no">${copy ? '<em>KOPIA</em>' : ''}Nr etykiety <i>${index}</i></span></div>
   <div class="name"><span>${e(job.assortment_name)} ${e(job.machineName)}</span><b>${job.multiplier}x</b></div>
   <div class="mid">
     <div class="fields">
@@ -191,7 +193,8 @@ export function buildJobLabelsHtml(
       series,
       qr: qrFor(jobQrText(job, series, c ? c.batches : components)),
       operatorName: c ? (c.operatorName ?? job.operatorName) : job.operatorName,
-      date: c ? c.created_at : job.started_at
+      date: c ? c.created_at : job.started_at,
+      copy: c?.copy
     })}</div>`)
   }
   const rotated = rotation !== 0
@@ -211,6 +214,7 @@ export function buildJobLabelsHtml(
   .head { display: flex; align-items: center; gap: 3mm; font-size: 10pt; }
   .head .form { font-size: 8pt; }
   .head .no { margin-left: auto; font-size: 8.5pt; font-weight: bold; display: flex; align-items: center; gap: 1mm; }
+  .head .no em { font-style: normal; font-size: 10pt; border: 0.4mm solid #000; padding: 0 1mm; margin-right: 1.5mm; }
   .head .no i { font-style: normal; font-weight: normal; font-size: 13pt; border: 0.3mm solid #000; min-width: 6mm; text-align: center; line-height: 1.15; }
   .name { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; font-size: 14pt; line-height: 1.1; }
   .name span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

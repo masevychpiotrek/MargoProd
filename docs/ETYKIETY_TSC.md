@@ -6,25 +6,40 @@ więc nie trzeba instalować żadnego agenta.
 
 ## Włączanie (admin)
 
-Drukowanie etykiet i panel „Pojemniki” są **domyślnie wyłączone** i niewidoczne dla nikogo.
-Włącza je admin: *Panel admina → Drukowanie etykiet TSC → Uruchom drukowanie* (migracja 087,
-przełącznik `app_feature_flags.label_printing`, każda zmiana trafia do audytu). Przycisk jest nieaktywny,
-dopóki nie ma tabeli pojemników (migracje 085 i 086). Wyłączenie ukrywa funkcję z powrotem; nadane serie
-pojemników zostają w bazie.
+Drukowanie etykiet i panel „Pojemniki” są **domyślnie wyłączone** i niewidoczne dla nikogo. Muszą być
+spełnione dwa warunki:
 
-## Pojemnik = etykieta, seria montażowa Z-XXXYY (instrukcja 5.3.3)
+1. główny przełącznik: *Panel admina → Drukowanie etykiet TSC → Uruchom drukowanie* (migracja 087,
+   `app_feature_flags.label_printing`),
+2. etykiety włączone **na konkretnym automacie**: *Panel admina → Konfiguracja maszyn → Etykiety TSC i
+   pojemniki* (migracja 088, tabela `machine_label_settings`). Tam ustawia się też **bieżący dzień
+   produkcyjny** (numer początkowy XXX) i **opcjonalną literę automatu**.
 
-Jeden pojemnik to jedna etykieta zlecenia (700 szt. dla 150 cm, 650 szt. dla 180 cm). Przy starcie
-napełniania operator w *Zlecenie produkcyjne → Pojemniki* wpisuje (albo zostawia podpowiedziany) numer dnia
-produkcyjnego automatu i klika **Nowy pojemnik — nadaj serię i drukuj**. System nadaje serię:
+Dzięki temu można testować na jednym automacie — na pozostałych nic się nie zmienia. Każda zmiana trafia do
+audytu. Wyłączenie ukrywa funkcję; nadane serie zostają w bazie.
 
-- `Z` — automat: **A** = EW/MA/03 (Automat 3, kod `A3`), **B** = EW/MA/04 (Automat 4, kod `A4`),
-- `XXX` — dzień produkcyjny automatu, ciągły, nie może się cofać; po 999 cztery cyfry,
-- `YY` — kolejny pojemnik w tym dniu na tym automacie (liczony przez wszystkie zlecenia),
+## Pojemnik = etykieta, seria [Z-]XXXYY (instrukcja 5.3.3)
 
-np. `A-00302`, i od razu drukuje etykietę z tą serią w kratkach, numerem etykiety w zleceniu, operatorem,
-datą i kodem QR z seriami półfabrykatów zapamiętanymi w chwili startu pojemnika. Etykietę można wydrukować
-ponownie z listy pojemników. Liczba pojemników nie może przekroczyć liczby etykiet zlecenia.
+Jeden pojemnik to jedna etykieta zlecenia (700 szt. dla 150 cm, 650 szt. dla 180 cm). Operator w
+*Zlecenie produkcyjne → Pojemniki* widzi **bieżący dzień produkcyjny** i **następną serię**, i klika
+**Nowy pojemnik — seria … i drukuj**. Seria:
+
+- `Z` — litera automatu (np. A = EW/MA/03, B = EW/MA/04) — **opcjonalna**; bez litery seria to `XXXYY`,
+- `XXX` — dzień produkcyjny automatu, ciągły; po 999 cztery cyfry,
+- `YY` — kolejny pojemnik w tym dniu na tym automacie (liczony przez wszystkie zlecenia).
+
+Na nowy dzień operator klika **Nowy dzień produkcyjny (XXX+1)** — zawsze o jeden, tylko gdy w bieżącym dniu
+jest już pojemnik. Admin/kierownik może ustawić dzień ręcznie w Konfiguracji maszyn (nie mniejszy niż
+ostatnio użyty).
+
+Zabezpieczenia przed duplikatami (baza, migracja 088):
+
+- seria jest unikalna w całej bazie (dwa automaty bez litery z tym samym dniem → błąd z prośbą o literę),
+- drugi pojemnik na tym samym automacie w ciągu 30 s jest blokowany (podwójne kliknięcie, dwa tablety),
+- serwer sprawdza, że dzień widziany przez operatora jest aktualny,
+- ponowny wydruk wymaga potwierdzenia, jest liczony w bazie, a etykieta ma w nagłówku **KOPIA**
+  (także gdy kierownik drukuje etykiety już nadanych pojemników),
+- liczba pojemników nie może przekroczyć liczby etykiet zlecenia.
 
 ## Wydruk przez kierownika
 

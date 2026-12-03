@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 import DrenBarcodeScanner from '@/components/DrenBarcodeScanner'
 import ProductionContainers from '@/components/operator/ProductionContainers'
-import { useFeatureFlag } from '@/hooks/useFeatureFlag'
+import { useLabelPrinting } from '@/hooks/useLabelPrinting'
 import { useShiftStore } from '@/stores/shiftStore'
 import { useAuthStore } from '@/stores/authStore'
 import { supabase, logAudit } from '@/lib/supabase'
@@ -175,8 +175,8 @@ async function fetchHistory(jobId: string) {
 export default function OperatorProductionOrders() {
   const { activeShift, activeMachine } = useShiftStore()
   const { profile } = useAuthStore()
-  // Drukowanie etykiet / pojemniki są ukryte, dopóki admin ich nie uruchomi (app_feature_flags.label_printing).
-  const labelPrinting = useFeatureFlag('label_printing')
+  // Pojemniki / etykiety: globalny przełącznik admina (087) + etykiety włączone na tym automacie (088).
+  const labelPrinting = useLabelPrinting(activeMachine?.id)
 
   const [job, setJob] = useState<ProductionJob | null>(null)
   const [components, setComponents] = useState<ProductionJobComponent[]>([])

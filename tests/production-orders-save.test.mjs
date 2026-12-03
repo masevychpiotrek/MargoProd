@@ -20,7 +20,7 @@ function mount(fail=false, starting=false) {
   if(name==='@/lib/supabase')return {supabase:{from:()=>chain},logAudit:()=>new Promise(()=>{})}
   if(name==='@/lib/productionJobs')return lib
   if(name==='@/lib/utils')return {cn:(...args)=>args.join(' ')}
-  if(name==='@/hooks/useFeatureFlag')return {useFeatureFlag:()=>false}
+  if(name==='@/hooks/useLabelPrinting')return {useLabelPrinting:()=>false}
   return {}
  },requestAnimationFrame:()=>{},window:{matchMedia:()=>({matches:false})}})
  const render=()=>{cursor=0;tree=exports.default();return tree}

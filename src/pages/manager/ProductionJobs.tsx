@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import JobLabelPrint from '@/components/JobLabelPrint'
-import { useFeatureFlag } from '@/hooks/useFeatureFlag'
+import { useLabelPrinting } from '@/hooks/useLabelPrinting'
 import { cn } from '@/lib/utils'
 import { ASSORTMENTS, calculateQty, collectComponentBatches, formatJobCopyText, STANDARD_COMPONENTS, DREN_COMPONENTS, productionJobPeriod, compareProductionJobs, formatBatchCell, batchCellHtml, formatDateTime } from '@/lib/productionJobs'
 import type { ProductionJob, ProductionJobComponent, ProductionJobComponentHistory } from '@/types/database'
@@ -109,8 +109,6 @@ async function fetchHistoryForJobs(jobIds: string[]) {
 }
 
 export default function ManagerProductionJobs() {
-  // Drukowanie etykiet jest ukryte, dopóki admin go nie uruchomi (app_feature_flags.label_printing).
-  const labelPrinting = useFeatureFlag('label_printing')
   const [jobs, setJobs] = useState<JobRow[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -121,6 +119,8 @@ export default function ManagerProductionJobs() {
   const [componentCopyError, setComponentCopyError] = useState(false)
 
   const [selectedJob, setSelectedJob] = useState<JobRow | null>(null)
+  // Drukowanie etykiet: globalny przełącznik admina (087) + etykiety włączone na automacie zlecenia (088).
+  const labelPrinting = useLabelPrinting(selectedJob?.machine_id)
   const [components, setComponents] = useState<ProductionJobComponent[]>([])
   const [history, setHistory] = useState<HistoryRow[]>([])
   const [detailLoading, setDetailLoading] = useState(false)

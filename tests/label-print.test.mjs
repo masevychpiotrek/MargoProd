@@ -130,3 +130,9 @@ test('each label uses its own container: series, operator, date and batches snap
   const qrs = pages.map(p => p.match(/<path d="([^"]+)"/)[1])
   assert.notEqual(qrs[0], qrs[1])
 })
+
+test('reprinted container label is marked KOPIA, the original is not', () => {
+  const base = { label_no: 1, series_number: '30201', batches: components, created_at: '2026-12-03T05:00:00Z' }
+  assert.doesNotMatch(buildJobLabelsHtml(job, components, 1, 1, 0, [base]), /KOPIA/)
+  assert.match(buildJobLabelsHtml(job, components, 1, 1, 0, [{ ...base, copy: true }]), /<em>KOPIA<\/em>Nr etykiety/)
+})

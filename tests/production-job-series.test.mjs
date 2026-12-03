@@ -106,11 +106,10 @@ const domain = ts.transpileModule(fs.readFileSync(new URL('../src/lib/production
 const lib = await import(`data:text/javascript;base64,${Buffer.from(domain).toString('base64')}`)
 
 test('client helpers match the database format', () => {
-  assert.equal(lib.assemblySeriesLetter('A3'), 'A')
-  assert.equal(lib.assemblySeriesLetter('a4'), 'B')
-  assert.equal(lib.assemblySeriesLetter('A9'), null)
   assert.equal(lib.formatAssemblySeries('A', 3, 2), 'A-00302')
   assert.equal(lib.formatAssemblySeries('B', 1000, 1), 'B-100001')
+  assert.equal(lib.formatAssemblySeries(null, 302, 3), '30203')
+  assert.equal(lib.formatAssemblySeries('', 7, 100), '007100')
   assert.equal(lib.productionDayError('003', 2), null)
   assert.match(lib.productionDayError('001', 2), /mniejszy/)
   assert.match(lib.productionDayError('', null), /Wpisz/)

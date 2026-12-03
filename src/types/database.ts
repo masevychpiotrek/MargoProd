@@ -796,8 +796,30 @@ export interface ProductionJobContainer {
   operator_id: string | null
   shift_id: string | null
   created_at: string
+  reprint_count?: number          // migracja 088
+  last_reprinted_at?: string | null
   // joined
   operator?: { full_name: string } | { full_name: string }[] | null
+}
+
+/** Etykiety TSC włączone na konkretnym automacie (migracja 088). */
+export interface MachineLabelSettings {
+  machine_id: string
+  enabled: boolean
+  series_prefix: string | null   // opcjonalna litera automatu; brak = seria XXXYY
+  current_day: number | null     // bieżący dzień produkcyjny (XXX)
+  updated_at: string
+  updated_by: string | null
+}
+
+/** Wynik production_label_status(): co operator widzi przed nadaniem pojemnika. */
+export interface ProductionLabelStatus {
+  enabled: boolean
+  series_prefix: string | null
+  current_day: number | null
+  day_containers: number
+  next_series: string | null
+  last_series: string | null
 }
 
 export interface ProductionJobComponent {

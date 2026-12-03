@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react'
-import { Printer, PackagePlus } from 'lucide-react'
+import { Printer, PackagePlus, CalendarPlus } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { assemblySeriesLetter, formatProductionDay, productionDayError } from '@/lib/productionJobs'
+import { formatProductionDay } from '@/lib/productionJobs'
 import {
   printJobLabels, loadLabelRotation, saveLabelRotation, LABEL_ROTATIONS,
   type LabelContainer, type LabelRotation
 } from '@/lib/labelPrint'
-import type { Machine, ProductionJob, ProductionJobComponent, ProductionJobContainer } from '@/types/database'
+import type { Machine, ProductionJob, ProductionJobComponent, ProductionJobContainer, ProductionLabelStatus } from '@/types/database'
 
 function operatorOf(c: ProductionJobContainer): string | undefined {
   const p = c.operator
   return (Array.isArray(p) ? p[0]?.full_name : p?.full_name) ?? undefined
 }
 
-export function toLabelContainer(c: ProductionJobContainer): LabelContainer {
-  return { label_no: c.label_no, series_number: c.series_number, batches: c.batches, created_at: c.created_at, operatorName: operatorOf(c) }
+export function toLabelContainer(c: ProductionJobContainer, copy = false): LabelContainer {
+  return { label_no: c.label_no, series_number: c.series_number, batches: c.batches, created_at: c.created_at, operatorName: operatorOf(c), copy }
+}
+
+/** Zapisuje w bazie ponowny wydruk (licznik). Brak migracji 088 nie blokuje wydruku. */
+export async function markContainerReprinted(containerId: string): Promise<void> {
+  await supabase.rpc('production_job_container_reprinted', { p_container: containerId })
 }
 
 export async function fetchJobContainers(jobId: string): Promise<ProductionJobContainer[]> {
@@ -24,8 +29,9 @@ export async function fetchJobContainers(jobId: string): Promise<ProductionJobCo
   return (data ?? []) as ProductionJobContainer[]
 }
 
-// Pojemnik = jedna etykieta zlecenia. Operator przy starcie napełniania nadaje mu serię montażową Z-XXXYY
-// (instrukcja 5.3.3) i od razu drukuje jego etykietę na drukarce TSC.
+// Pojemnik = jedna etykieta zlecenia. Operator widzi bieżący dzień produkcyjny automatu i następną serię,
+// jednym przyciskiem nadaje ją pojemnikowi i drukuje etykietę. Dzień nadaje kierownik/admin (Konfiguracja maszyn),
+// operator przechodzi tylko na kolejny (+1). Duplikaty blokuje baza (migracja 088).
 export default function ProductionContainers({ job, machine, components, operatorName, locked }: {
   job: ProductionJob
   machine: Pick<Machine, 'id' | 'code' | 'name'>
@@ -33,10 +39,8 @@ export default function ProductionContainers({ job, machine, components, operato
   operatorName: string
   locked: boolean
 }) {
-  const letter = assemblySeriesLetter(machine.code)
   const [containers, setContainers] = useState<ProductionJobContainer[]>([])
-  const [lastDay, setLastDay] = useState<{ production_day: number; series_number: string } | null>(null)
-  const [day, setDay] = useState('')
+  const [status, setStatus] = useState<ProductionLabelStatus | null>(null)
   const [rotation, setRotation] = useState<LabelRotation>(loadLabelRotation)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -44,14 +48,13 @@ export default function ProductionContainers({ job, machine, components, operato
 
   const refresh = async () => {
     try {
-      const [list, last] = await Promise.all([
+      const [list, st] = await Promise.all([
         fetchJobContainers(job.id),
-        supabase.rpc('production_container_last', { p_machine_id: machine.id })
+        supabase.rpc('production_label_status', { p_machine: machine.id })
       ])
+      if (st.error) throw new Error(st.error.message)
       setContainers(list)
-      const row = Array.isArray(last.data) ? last.data[0] : null
-      setLastDay(row ? { production_day: row.production_day, series_number: row.series_number } : null)
-      setDay(prev => prev || (row ? formatProductionDay(row.production_day) : ''))
+      setStatus((Array.isArray(st.data) ? st.data[0] : st.data) ?? null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Nie udało się pobrać pojemników.')
     }
@@ -59,30 +62,47 @@ export default function ProductionContainers({ job, machine, components, operato
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void refresh() }, [job.id, machine.id])
 
-  if (!letter) return null
+  if (!status?.enabled || status.current_day == null) return null
+  const day = status.current_day
 
   const labelJob = { ...job, machineName: machine.name, operatorName }
-  const print = (c: ProductionJobContainer) =>
-    printJobLabels(labelJob, components, c.label_no, c.label_no, rotation, [toLabelContainer(c)])
+  const print = (c: ProductionJobContainer, copy: boolean) =>
+    printJobLabels(labelJob, components, c.label_no, c.label_no, rotation, [toLabelContainer(c, copy)])
 
-  const handleNew = async () => {
+  const run = async (action: () => Promise<void>, fallback: string) => {
     setError('')
     setInfo('')
-    const dayError = productionDayError(day, lastDay?.production_day ?? null)
-    if (dayError) { setError(dayError); return }
     setBusy(true)
-    try {
-      const { data, error: rpcError } = await supabase.rpc('production_job_start_container', { p_job: job.id, p_day: Number(day.trim()) })
-      if (rpcError) throw new Error(rpcError.message)
-      const created = data as ProductionJobContainer
+    try { await action() } catch (e) { setError(e instanceof Error ? e.message : fallback) } finally { setBusy(false) }
+  }
+
+  const handleNew = () => run(async () => {
+    const { data, error: rpcError } = await supabase.rpc('production_job_start_container', { p_job: job.id, p_day: day })
+    if (rpcError) { await refresh(); throw new Error(rpcError.message) }
+    const created = data as ProductionJobContainer
+    await refresh()
+    setInfo(`Pojemnik ${created.series_number} (etykieta ${created.label_no} / ${job.label_count}) — drukowanie etykiety.`)
+    await print({ ...created, operator: { full_name: operatorName } }, false)
+  }, 'Nie udało się rozpocząć pojemnika.')
+
+  const handleNextDay = () => {
+    const next = formatProductionDay(day + 1)
+    if (!window.confirm(`Rozpocząć nowy dzień produkcyjny ${next}? Kolejne pojemniki na tym automacie dostaną serie od ${next}01. Tego nie da się cofnąć.`)) return
+    void run(async () => {
+      const { error: rpcError } = await supabase.rpc('production_label_next_day', { p_machine: machine.id, p_expected_day: day })
       await refresh()
-      setInfo(`Pojemnik ${created.series_number} (etykieta ${created.label_no} / ${job.label_count}) — drukowanie etykiety.`)
-      await print({ ...created, operator: { full_name: operatorName } })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Nie udało się rozpocząć pojemnika.')
-    } finally {
-      setBusy(false)
-    }
+      if (rpcError) throw new Error(rpcError.message)
+      setInfo(`Dzień produkcyjny ${next} rozpoczęty.`)
+    }, 'Nie udało się zmienić dnia.')
+  }
+
+  const handleReprint = (c: ProductionJobContainer) => {
+    if (!window.confirm(`Wydrukować ponownie etykietę ${c.series_number}? Wydruk będzie oznaczony „KOPIA” — zniszcz uszkodzoną etykietę.`)) return
+    void run(async () => {
+      await markContainerReprinted(c.id)
+      await print(c, true)
+      await refresh()
+    }, 'Nie udało się wydrukować.')
   }
 
   const missing = components.filter(c => !c.batch_number?.trim()).length
@@ -96,33 +116,38 @@ export default function ProductionContainers({ job, machine, components, operato
         <span className="text-xs text-navy-400 font-mono">{used} / {job.label_count} etykiet</span>
       </div>
 
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-lg border border-navy-700 px-3 py-2">
+          <div className="text-xs text-navy-400">Dzień produkcyjny</div>
+          <div className="font-mono text-2xl font-bold text-white">{formatProductionDay(day)}</div>
+          <div className="text-xs text-navy-500">{status.day_containers} pojemn. w tym dniu</div>
+        </div>
+        <div className="rounded-lg border border-navy-700 px-3 py-2">
+          <div className="text-xs text-navy-400">Następna seria</div>
+          <div className="font-mono text-2xl font-bold text-emerald-300">{status.next_series ?? '—'}</div>
+          <div className="text-xs text-navy-500">ostatnia: <span className="font-mono">{status.last_series ?? '—'}</span></div>
+        </div>
+      </div>
+
       {!locked && !full && (
         <>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="label">Dzień produkcyjny (XXX)
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className="font-mono text-navy-400 text-sm">{letter} -</span>
-                <input value={day} onChange={e => setDay(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="XXX" inputMode="numeric" className="input font-mono w-20 text-center" />
-                <span className="font-mono text-navy-500 text-sm">YY</span>
-              </div>
-            </label>
-            <button onClick={handleNew} disabled={busy} className="btn-primary flex-1 min-w-[14rem] py-3 disabled:opacity-40 flex items-center justify-center gap-2">
-              <Printer className="w-4 h-4" /> {busy ? 'Nadawanie serii...' : 'Nowy pojemnik — nadaj serię i drukuj'}
-            </button>
-          </div>
-          <p className="text-xs text-navy-500">
-            {lastDay
-              ? <>Ostatnio na tym automacie: dzień <span className="font-mono text-navy-300">{formatProductionDay(lastDay.production_day)}</span>, seria <span className="font-mono text-navy-300">{lastDay.series_number}</span>. Na nowy dzień produkcyjny wpisz kolejny numer — ten sam obowiązuje dla zmian I, II i III.</>
-              : <>Wpisz numer dnia produkcyjnego automatu. Ten sam numer obowiązuje dla zmian I, II i III danego dnia.</>}
-            {' '}Numer pojemnika YY nadaje system.
-          </p>
+          <button onClick={() => void handleNew()} disabled={busy} className="btn-primary w-full py-3 disabled:opacity-40 flex items-center justify-center gap-2">
+            <Printer className="w-4 h-4" /> {busy ? 'Proszę czekać...' : `Nowy pojemnik — seria ${status.next_series ?? ''} i drukuj`}
+          </button>
           {missing > 0 && (
             <p className="text-xs text-amber-300">Brak serii dla {missing} z {components.length} półfabrykatów — w kodzie QR etykiety będą oznaczone „-”.</p>
           )}
         </>
       )}
       {full && !locked && <p className="text-sm text-amber-300">Wykorzystano wszystkie etykiety zlecenia. Jeśli potrzeba więcej, kierownik musi skorygować liczbę etykiet.</p>}
+
+      {!locked && (
+        <button onClick={handleNextDay} disabled={busy || status.day_containers === 0}
+          className="btn-secondary w-full py-2 text-sm disabled:opacity-40 flex items-center justify-center gap-2"
+          title={status.day_containers === 0 ? 'W bieżącym dniu nie ma jeszcze pojemnika' : undefined}>
+          <CalendarPlus className="w-4 h-4" /> Nowy dzień produkcyjny ({formatProductionDay(day + 1)})
+        </button>
+      )}
 
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       {info && <p className="text-sm text-emerald-300">{info}</p>}
@@ -132,9 +157,11 @@ export default function ProductionContainers({ job, machine, components, operato
           {[...containers].reverse().map(c => (
             <div key={c.id} className="flex items-center justify-between gap-3 text-sm rounded-lg border border-navy-700 px-3 py-1.5">
               <span className="font-mono text-white">{c.series_number}</span>
-              <span className="text-navy-400 text-xs">etyk. {c.label_no} · {new Date(c.created_at).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
-              <button onClick={() => void print(c).catch(e => setError(e instanceof Error ? e.message : 'Nie udało się wydrukować.'))}
-                className="btn-secondary text-xs px-3 py-1">Drukuj ponownie</button>
+              <span className="text-navy-400 text-xs">
+                etyk. {c.label_no} · {new Date(c.created_at).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                {(c.reprint_count ?? 0) > 0 && <> · kopie: {c.reprint_count}</>}
+              </span>
+              <button onClick={() => handleReprint(c)} disabled={busy} className="btn-secondary text-xs px-3 py-1 disabled:opacity-40">Drukuj ponownie</button>
             </div>
           ))}
         </div>

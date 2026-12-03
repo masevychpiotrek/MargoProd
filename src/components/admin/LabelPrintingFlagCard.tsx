@@ -16,18 +16,19 @@ export default function LabelPrintingFlagCard() {
   const [error, setError] = useState('')
 
   const load = async () => {
-    const [flag, containers] = await Promise.all([
+    const [flag, containers, machines] = await Promise.all([
       supabase.from('app_feature_flags').select('enabled, updated_at').eq('key', 'label_printing').maybeSingle(),
-      supabase.from('production_job_containers').select('id', { head: true, count: 'exact' }).limit(1)
+      supabase.from('production_job_containers').select('id', { head: true, count: 'exact' }).limit(1),
+      supabase.from('machine_label_settings').select('machine_id', { head: true, count: 'exact' }).limit(1)
     ])
     if (flag.error || !flag.data) { setStatus({ state: 'missing' }); return }
-    setStatus({ state: 'ready', enabled: flag.data.enabled, updatedAt: flag.data.updated_at, containersReady: !containers.error })
+    setStatus({ state: 'ready', enabled: flag.data.enabled, updatedAt: flag.data.updated_at, containersReady: !containers.error && !machines.error })
   }
   useEffect(() => { void load() }, [])
 
   const toggle = async (enabled: boolean) => {
     const question = enabled
-      ? 'Uruchomić drukowanie etykiet TSC? Operatorzy Automatu 3 i 4 zobaczą panel „Pojemniki” (nadawanie serii A-XXXYY i druk), kierownicy przycisk „Drukuj etykiety”.'
+      ? 'Uruchomić drukowanie etykiet TSC? Panel „Pojemniki” i przycisk „Drukuj etykiety” pojawią się tylko na automatach, na których etykiety włączono w Konfiguracji maszyn.'
       : 'Wyłączyć drukowanie etykiet? Panel „Pojemniki” i przycisk drukowania znikną. Nadane serie pojemników zostają w bazie.'
     if (!window.confirm(question)) return
     setBusy(true)
@@ -43,7 +44,7 @@ export default function LabelPrintingFlagCard() {
       <div className="card-header">
         <div>
           <div className="card-title flex items-center gap-2"><Printer className="w-4 h-4" /> Drukowanie etykiet TSC</div>
-          <div className="card-sub">pojemniki z serią A-XXXYY i etykiety FPS/PD/07-13.01</div>
+          <div className="card-sub">główny przełącznik — automaty włączasz w Konfiguracji maszyn</div>
         </div>
         {status.state === 'ready' && (
           <span className={cn('rounded-full px-3 py-1 text-xs font-bold',
@@ -61,12 +62,12 @@ export default function LabelPrintingFlagCard() {
         <div className="space-y-3">
           <p className="text-sm text-navy-300">
             {status.enabled
-              ? 'Operatorzy widzą panel „Pojemniki”, kierownicy przycisk „Drukuj etykiety (TSC)”.'
+              ? 'Etykiety działają na automatach włączonych w Konfiguracji maszyn (tam też początkowy dzień produkcyjny i litera serii).'
               : 'Funkcja jest ukryta dla wszystkich. Włącz ją dopiero, gdy drukarki TSC na stanowiskach są skonfigurowane (papier 100 × 80 mm).'}
             {status.updatedAt && <span className="text-navy-500"> Ostatnia zmiana: {new Date(status.updatedAt).toLocaleString('pl-PL')}.</span>}
           </p>
           {!status.containersReady && (
-            <p className="text-sm text-amber-300">Brak tabeli pojemników — przed włączeniem uruchom migracje 085 i 086.</p>
+            <p className="text-sm text-amber-300">Brak tabel pojemników — przed włączeniem uruchom migracje 085, 086 i 088.</p>
           )}
           {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
           {status.enabled ? (
