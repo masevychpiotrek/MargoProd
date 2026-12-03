@@ -1,6 +1,6 @@
-# Drukowanie etykiet półfabrykatu (FPS/PD/07-13.01) na drukarkach TSC
+# Drukowanie etykiet wyrobu (FPS/PD/07-13.01) na drukarkach TSC
 
-MargoLine drukuje etykiety półfabrykatu zlecenia IS PRO (100 × 80 mm, 300 dpi) przez zwykłe okno
+MargoLine drukuje etykiety wyrobu (pojemnika) zlecenia IS PRO (100 × 80 mm, 300 dpi) przez zwykłe okno
 druku przeglądarki. Drukarka TSC jest podłączona przez USB i obsługiwana przez sterownik Windows,
 więc nie trzeba instalować żadnego agenta.
 
@@ -44,15 +44,20 @@ Zabezpieczenia przed duplikatami (baza, migracja 088):
 ## Wydruk przez kierownika
 
 Przycisk **Drukuj etykiety (TSC)**: *Zlecenia produkcyjne* → szczegóły zlecenia. Etykiety rozpoczętych
-pojemników mają ich serię; pozostałe — puste kratki „Nr serii” do wpisania ręcznie.
+pojemników mają ich serię i są drukowane jako „KOPIA”; pozostałe mają puste kratki serii do wpisania ręcznie.
 
-Układ etykiety odpowiada formularzowi FPS/PD/07-13.01:
-- nazwa półfabrykatu (asortyment + automat), przelicznik (np. `700x`), nr etykiety `n`,
-- nr zlecenia w kratkach, nr serii montażowej pojemnika w kratkach (pusty, jeśli pojemnik nie został rozpoczęty),
-- kwadratowy kod QR z ostatnio wpisanymi seriami wszystkich półfabrykatów (12 standardowych + 8 stacji drenu),
-- pola: czytelny podpis (wypełniony imieniem i nazwiskiem operatora zlecenia), data (data startu zlecenia),
-  pieczątka KJ (puste).
-- długi nr serii (ponad 12 znaków, np. `SER-A3-20261201-01`) jest drukowany jednym polem zamiast w kratkach.
+Układ etykiety „ETYKIETA WYROBU” (FPS/PD/07-13.01):
+- nagłówek: logo Margomed, nazwa i symbol formularza, numer etykiety `n / liczba etykiet`, ewentualnie „KOPIA”,
+- NAZWA WYROBU (asortyment) i liczba sztuk w pojemniku (np. `650 szt.`),
+- NR SERII MONTAŻOWEJ: seria tekstem + kod kreskowy Code 128 zawierający **tylko serię** (moduł 3 punkty
+  300 dpi; przy dłuższej serii węższy, a gdy się nie mieści — sam tekst). Bez pojemnika: 8 pustych kratek,
+- NR ZLECENIA, AUTOMAT (oznaczenie EW/MA/03 / EW/MA/04, inne automaty — nazwa),
+- DATA, GODZINA (chwila nadania pojemnika) i ZMIANA — puste na etykiecie bez pojemnika,
+- kwadratowy kod QR z seriami półfabrykatów (12 standardowych + 8 stacji drenu),
+- OPERATOR — CZYTELNY PODPIS (imię i nazwisko operatora pojemnika + linia na podpis) i PIECZĄTKA KJ.
+
+Logo: `src/assets/margomed-logo.png` (czarne, bez półtonów, wklejane do wydruku jako data URI). Gdy będzie
+dostępne logo wektorowe, wystarczy podmienić ten plik.
 
 Treść kodu QR jest w **jednej linii**, pozycje rozdzielone `; ` (skaner działający jak klawiatura
 zamienia nową linię na Enter i ucina odczyt). Tekst jest w ASCII — polskie litery zamienione na łacińskie,

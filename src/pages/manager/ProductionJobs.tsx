@@ -7,7 +7,7 @@ import { ASSORTMENTS, calculateQty, collectComponentBatches, formatJobCopyText, 
 import type { ProductionJob, ProductionJobComponent, ProductionJobComponentHistory } from '@/types/database'
 
 type JobRow = ProductionJob & {
-  machine?: { name: string } | { name: string }[] | null
+  machine?: { name: string; code?: string } | { name: string; code?: string }[] | null
   operator?: { full_name: string } | { full_name: string }[] | null
 }
 
@@ -50,7 +50,7 @@ async function fetchJobs() {
   for (let offset = 0; ; offset += 1000) {
   const { data, error } = await supabase
     .from('production_jobs')
-    .select('*, machine:machines(name), operator:profiles!operator_id(full_name)')
+    .select('*, machine:machines(name, code), operator:profiles!operator_id(full_name)')
     .order('started_at', { ascending: false })
     .order('id')
     .range(offset, offset + 999)
@@ -748,7 +748,7 @@ export default function ManagerProductionJobs() {
                   </div>
                 )}
 
-                {labelPrinting && <JobLabelPrint key={selectedJob.id} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />}
+                {labelPrinting && <JobLabelPrint key={selectedJob.id} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', machineCode: one(selectedJob.machine)?.code, operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />}
 
                 <button onClick={handleCopy} className="btn-primary w-full py-3">
                   {copyStatus === 'ok' ? 'Skopiowano ✓' : copyStatus === 'fail' ? 'Nie udało się skopiować — zaznacz poniżej' : 'Kopiuj dane zlecenia'}

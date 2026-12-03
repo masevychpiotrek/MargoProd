@@ -14,7 +14,8 @@ function operatorOf(c: ProductionJobContainer): string | undefined {
 }
 
 export function toLabelContainer(c: ProductionJobContainer, copy = false): LabelContainer {
-  return { label_no: c.label_no, series_number: c.series_number, batches: c.batches, created_at: c.created_at, operatorName: operatorOf(c), copy }
+  const shift = Array.isArray(c.shift) ? c.shift[0] : c.shift
+  return { label_no: c.label_no, series_number: c.series_number, batches: c.batches, created_at: c.created_at, operatorName: operatorOf(c), shift_type: shift?.shift_type ?? null, copy }
 }
 
 /** Zapisuje w bazie ponowny wydruk (licznik). Brak migracji 088 nie blokuje wydruku. */
@@ -24,7 +25,7 @@ export async function markContainerReprinted(containerId: string): Promise<void>
 
 export async function fetchJobContainers(jobId: string): Promise<ProductionJobContainer[]> {
   const { data, error } = await supabase.from('production_job_containers')
-    .select('*, operator:profiles(full_name)').eq('job_id', jobId).order('label_no')
+    .select('*, operator:profiles(full_name), shift:shifts(shift_type)').eq('job_id', jobId).order('label_no')
   if (error) throw new Error(error.message)
   return (data ?? []) as ProductionJobContainer[]
 }
@@ -65,7 +66,7 @@ export default function ProductionContainers({ job, machine, components, operato
   if (!status?.enabled || status.current_day == null) return null
   const day = status.current_day
 
-  const labelJob = { ...job, machineName: machine.name, operatorName }
+  const labelJob = { ...job, machineName: machine.name, machineCode: machine.code, operatorName }
   const print = (c: ProductionJobContainer, copy: boolean) =>
     printJobLabels(labelJob, components, c.label_no, c.label_no, rotation, [toLabelContainer(c, copy)])
 
@@ -82,7 +83,7 @@ export default function ProductionContainers({ job, machine, components, operato
     const created = data as ProductionJobContainer
     await refresh()
     setInfo(`Pojemnik ${created.series_number} (etykieta ${created.label_no} / ${job.label_count}) — drukowanie etykiety.`)
-    await print({ ...created, operator: { full_name: operatorName } }, false)
+    await print({ ...created, operator: { full_name: operatorName }, shift: { shift_type: job.shift_type ?? '' } }, false)
   }, 'Nie udało się rozpocząć pojemnika.')
 
   const handleNextDay = () => {

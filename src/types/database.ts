@@ -800,6 +800,7 @@ export interface ProductionJobContainer {
   last_reprinted_at?: string | null
   // joined
   operator?: { full_name: string } | { full_name: string }[] | null
+  shift?: { shift_type: string } | { shift_type: string }[] | null
 }
 
 /** Etykiety TSC włączone na konkretnym automacie (migracja 088). */
