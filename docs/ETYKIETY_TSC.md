@@ -28,9 +28,11 @@ Jeden pojemnik to jedna etykieta zlecenia (700 szt. dla 150 cm, 650 szt. dla 180
 - `XXX` — dzień produkcyjny automatu, ciągły; po 999 cztery cyfry,
 - `YY` — kolejny pojemnik w tym dniu na tym automacie (liczony przez wszystkie zlecenia).
 
-Na nowy dzień operator klika **Nowy dzień produkcyjny (XXX+1)** — zawsze o jeden, tylko gdy w bieżącym dniu
-jest już pojemnik. Admin/kierownik może ustawić dzień ręcznie w Konfiguracji maszyn (nie mniejszy niż
-ostatnio użyty).
+Dzień produkcyjny **zmienia się sam** (migracja 091): trwa od 06:00 do 06:00 (zmiany I, II i III), a pierwszy
+pojemnik nadany po 06:00 dostaje kolejny numer dnia (XXX+1). Gdy na zmianie I nie ma produkcji, numer zmienia się
+przy pierwszym pojemniku na zmianie II albo III; dni bez produkcji nie zużywają numerów. Operator nie ma przycisku
+zmiany dnia. Kierownik (*Zlecenia produkcyjne* → szczegóły zlecenia) i admin (*Konfiguracja maszyn*) mogą
+poprawić numer dnia ręcznie (nie mniejszy niż ostatnio użyty).
 
 Zabezpieczenia przed duplikatami (baza, migracja 088):
 

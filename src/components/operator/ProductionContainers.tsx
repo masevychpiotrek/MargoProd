@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Printer, PackagePlus, CalendarPlus } from 'lucide-react'
+import { Printer, PackagePlus } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatProductionDay } from '@/lib/productionJobs'
 import {
@@ -86,17 +86,6 @@ export default function ProductionContainers({ job, machine, components, operato
     await print({ ...created, operator: { full_name: operatorName }, shift: { shift_type: job.shift_type ?? '' } }, false)
   }, 'Nie udało się rozpocząć pojemnika.')
 
-  const handleNextDay = () => {
-    const next = formatProductionDay(day + 1)
-    if (!window.confirm(`Rozpocząć nowy dzień produkcyjny ${next}? Kolejne pojemniki na tym automacie dostaną serie od ${next}01. Tego nie da się cofnąć.`)) return
-    void run(async () => {
-      const { error: rpcError } = await supabase.rpc('production_label_next_day', { p_machine: machine.id, p_expected_day: day })
-      await refresh()
-      if (rpcError) throw new Error(rpcError.message)
-      setInfo(`Dzień produkcyjny ${next} rozpoczęty.`)
-    }, 'Nie udało się zmienić dnia.')
-  }
-
   const handleReprint = (c: ProductionJobContainer) => {
     if (!window.confirm(`Wydrukować ponownie etykietę ${c.series_number}? Wydruk będzie oznaczony „KOPIA” — zniszcz uszkodzoną etykietę.`)) return
     void run(async () => {
@@ -142,13 +131,10 @@ export default function ProductionContainers({ job, machine, components, operato
       )}
       {full && !locked && <p className="text-sm text-amber-300">Wykorzystano wszystkie etykiety zlecenia. Jeśli potrzeba więcej, kierownik musi skorygować liczbę etykiet.</p>}
 
-      {!locked && (
-        <button onClick={handleNextDay} disabled={busy || status.day_containers === 0}
-          className="btn-secondary w-full py-2 text-sm disabled:opacity-40 flex items-center justify-center gap-2"
-          title={status.day_containers === 0 ? 'W bieżącym dniu nie ma jeszcze pojemnika' : undefined}>
-          <CalendarPlus className="w-4 h-4" /> Nowy dzień produkcyjny ({formatProductionDay(day + 1)})
-        </button>
-      )}
+      <p className="text-xs text-navy-500">
+        Dzień produkcyjny zmienia się sam o 6:00 — przy pierwszym pojemniku nowego dnia (zmiany I, II i III to jeden dzień).
+        Numer dnia może poprawić kierownik.
+      </p>
 
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       {info && <p className="text-sm text-emerald-300">{info}</p>}

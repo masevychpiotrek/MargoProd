@@ -86,8 +86,9 @@ export default function MachineLabelSettings({ machineId, machineName }: { machi
         </div>
       </div>
       <p className="text-xs text-navy-500">
-        Działa tylko, gdy w Panelu admina uruchomione jest „Drukowanie etykiet TSC”. Operator przechodzi na kolejny dzień
-        przyciskiem (+1); tutaj możesz ustawić numer początkowy lub go poprawić — nie mniejszy niż ostatnio użyty.
+        Działa tylko, gdy w Panelu admina uruchomione jest „Drukowanie etykiet TSC”. Dzień produkcyjny zmienia się sam
+        o 6:00 (pierwszy pojemnik po 6:00 dostaje kolejny numer dnia; zmiany I, II i III to jeden dzień). Tutaj możesz
+        ustawić numer początkowy lub go poprawić — nie mniejszy niż ostatnio użyty.
         Bez litery seria ma postać XXXYY; jeśli etykiety będą na dwóch automatach, ustaw litery (np. A i B), inaczej serie się zderzą.
       </p>
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}

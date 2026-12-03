@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import JobLabelPrint from '@/components/JobLabelPrint'
 import NewMachineJob from '@/components/manager/NewMachineJob'
+import MachineLabelSettings from '@/components/admin/MachineLabelSettings'
 import { useLabelPrinting } from '@/hooks/useLabelPrinting'
 import { cn } from '@/lib/utils'
 import { ASSORTMENTS, calculateQty, collectComponentBatches, formatJobCopyText, STANDARD_COMPONENTS, DREN_COMPONENTS, productionJobPeriod, compareProductionJobs, formatBatchCell, batchCellHtml, formatDateTime } from '@/lib/productionJobs'
@@ -751,6 +752,12 @@ export default function ManagerProductionJobs() {
                   </div>
                 )}
 
+                {labelPrinting && (
+                  // Kierownik może poprawić numer dnia produkcyjnego (serii) automatu tego zlecenia.
+                  <div className="rounded-xl border border-navy-600 px-4 pb-4">
+                    <MachineLabelSettings key={selectedJob.machine_id} machineId={selectedJob.machine_id} machineName={one(selectedJob.machine)?.name ?? 'automat'} />
+                  </div>
+                )}
                 {labelPrinting && <JobLabelPrint key={selectedJob.id} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', machineCode: one(selectedJob.machine)?.code, operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />}
 
                 <button onClick={handleCopy} className="btn-primary w-full py-3">
