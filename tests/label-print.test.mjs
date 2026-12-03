@@ -60,12 +60,14 @@ const components = [
 test('QR holds the order and the latest batch of every component, in ASCII', () => {
   const text = jobQrText(job, null, [...components].reverse())
   assert.doesNotMatch(text, /[\r\n\t]/)
-  const lines = text.split('; ')
-  assert.equal(lines[0], 'ZLEC: Z/41/11/26')
-  assert.equal(lines[1], 'SERIA: -')
-  assert.equal(lines[2], 'Oslonka igly biorczej: B2026110/0')
-  assert.equal(lines[6], 'Oslonka lacznika luer lock: B2026114/4')
-  assert.equal(lines.at(-1), 'Dren Stacja 4 - prawa: -')
+  const lines = text.split(';')
+  assert.equal(lines[0], 'ZLEC:Z/41/11/26')
+  assert.equal(lines[1], 'SERIA:-')
+  assert.equal(lines[2], 'Osl.igly:B2026110/0')
+  assert.equal(lines[6], 'Osl.LL:B2026114/4')
+  assert.equal(lines[14], 'D1L:DR-5500')
+  assert.equal(lines.at(-1), 'D4P:-')
+  assert.equal(new Set(lines.map(l => l.split(':')[0])).size, lines.length)   // każdy półfabrykat ma inną nazwę
   assert.equal(lines.length, 2 + components.length)
   assert.match(text, /^[\x20-\x7e]+$/)
 })
@@ -73,6 +75,13 @@ test('QR holds the order and the latest batch of every component, in ASCII', () 
 test('full QR with 20 components decodes back to the same text', () => {
   const text = jobQrText(job, 'A-00302', components)
   assert.equal(decodeQr(text), text)
+})
+
+test('label QR with 20 components has modules of at least 4 printer dots (0.34 mm)', () => {
+  const html = buildJobLabelsHtml(job, components.map(c => ({ ...c, batch_number: `2511${c.sort_order}/A12` })), 1, 1)
+  const svg = html.match(/<svg[^>]*aria-label="Kod QR[^>]*>/)[0]
+  const [, size, modules] = svg.match(/width="([\d.]+)mm".*viewBox="0 0 (\d+) /)
+  assert.ok(Number(size) / Number(modules) >= 4 * 25.4 / 300 - 1e-9, `moduł ${(Number(size) / Number(modules)).toFixed(3)} mm`)
 })
 
 test('full label QR still fits on the label at 300 dpi', () => {
@@ -150,7 +159,7 @@ test('series is printed as text plus a Code 128 barcode with only the series, wh
 
 test('batch values with line breaks or semicolons cannot split the single-line QR', () => {
   const text = jobQrText(job, null, [{ component_label: 'Igła biorcza', is_dren: false, batch_number: 'A1;\nB2', sort_order: 1 }])
-  assert.equal(text, 'ZLEC: Z/41/11/26; SERIA: -; Igla biorcza: A1 B2')
+  assert.equal(text, 'ZLEC:Z/41/11/26;SERIA:-;Igla:A1 B2')
 })
 
 test('each label uses its own container: series, operator, date and batches snapshot; others stay blank', () => {
@@ -168,7 +177,7 @@ test('each label uses its own container: series, operator, date and batches snap
   assert.doesNotMatch(pages[2], /A-003/)
   assert.match(pages[2], /series-boxes/)
   assert.doesNotMatch(pages[2], /Patryk Tomicki/)
-  assert.ok(jobQrText(job, 'A-00301', snapshot).includes('SERIA: A-00301; Oslonka igly biorczej: OLD-'))
+  assert.ok(jobQrText(job, 'A-00301', snapshot).includes('SERIA:A-00301;Osl.igly:OLD-'))
   const qrs = pages.map(p => p.match(/<path d="([^"]+)"/)[1])
   assert.notEqual(qrs[0], qrs[1])
 })

@@ -59,13 +59,34 @@ Układ etykiety „ETYKIETA WYROBU” (FPS/PD/07-13.01):
 Logo: `src/assets/margomed-logo.png` (czarne, bez półtonów, wklejane do wydruku jako data URI). Gdy będzie
 dostępne logo wektorowe, wystarczy podmienić ten plik.
 
-Treść kodu QR jest w **jednej linii**, pozycje rozdzielone `; ` (skaner działający jak klawiatura
+Treść kodu QR jest w **jednej linii**, pozycje rozdzielone `;` (skaner działający jak klawiatura
 zamienia nową linię na Enter i ucina odczyt). Tekst jest w ASCII — polskie litery zamienione na łacińskie,
-bo skanery-klawiatury gubią diakrytyki. Brak serii = `-`:
+bo skanery-klawiatury gubią diakrytyki. Brak serii = `-`. Półfabrykaty mają **krótkie nazwy**, żeby kod był
+mało gęsty (moduł min. 0,34 mm przy typowych seriach) — z pełnymi nazwami kod miał moduł 0,25 mm
+i czytniki nie odczytywały go z wydruku termicznego:
 
 ```
-ZLEC: Z/05/12/26; SERIA: A-00302; Oslonka igly biorczej: 2611100/0; ...; Dren Stacja 4 - prawa: DR-5507
+ZLEC:Z/05/12/26;SERIA:A-41001;Osl.igly:2611100;Zatyczka:2611101;...;D4P:DR-5507
 ```
+
+| W kodzie QR | Półfabrykat |
+|---|---|
+| `Osl.igly` | Osłonka igły biorczej |
+| `Zatyczka` | Zatyczka odpowietrznika |
+| `Igla` | Igła biorcza |
+| `Komora` | Komora kroplowa |
+| `Osl.LL` | Osłonka łącznika luer lock |
+| `Lacznik` | Łącznik luer lock |
+| `Regulator` | Regulator przepływu |
+| `Rolka` | Rolka regulatora przepływu |
+| `Tasma` | Taśma zabezpieczająca |
+| `Filtr pow.` | Filtr powietrza |
+| `Filtr pl.` | Filtr płynu |
+| `Rozpuszcz.` | Rozpuszczalnik |
+| `D1L` … `D4P` | Dren — stacja 1–4, lewa (L) / prawa (P) |
+
+Kod kreskowy (podłużny) zawiera **tylko serię pojemnika** (np. `A-41001`). Do odczytu kodu QR potrzebny jest
+czytnik 2D (imager) — czytnik liniowy (1D) odczyta tylko kod kreskowy.
 
 Można wydrukować dowolny zakres numerów, np. ponownie samą etykietę nr 5.
 

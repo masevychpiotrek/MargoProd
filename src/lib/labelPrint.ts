@@ -45,18 +45,47 @@ export interface LabelComponent {
   sort_order: number
 }
 
+// Krótkie nazwy półfabrykatów w kodzie QR - pełne nazwy (ok. 700 znaków) dawały gęsty kod z modułem 0,25 mm,
+// którego czytniki nie odczytywały z wydruku termicznego. Legenda: docs/ETYKIETY_TSC.md.
+const cleanQrValue = (value: string) => value.replace(/[\t\r\n;]+/g, ' ').trim()
+
+const QR_SHORT_NAMES: Record<string, string> = {
+  'oslonka igly biorczej': 'Osl.igly',
+  'zatyczka odpowietrznika': 'Zatyczka',
+  'igla biorcza': 'Igla',
+  'komora kroplowa': 'Komora',
+  'oslonka lacznika luer lock': 'Osl.LL',
+  'lacznik luer lock': 'Lacznik',
+  'regulator przeplywu': 'Regulator',
+  'rolka regulatora przeplywu': 'Rolka',
+  'tasma zabezpieczajaca': 'Tasma',
+  'filtr powietrza': 'Filtr pow.',
+  'filtr plynu': 'Filtr pl.',
+  'rozpuszczalnik': 'Rozpuszcz.'
+}
+
+/** Krótka nazwa półfabrykatu w kodzie QR, np. „Igla”, dren „Stacja 2 — prawa” → „D2P”. */
+export function qrComponentName(c: Pick<LabelComponent, 'component_label' | 'is_dren'>): string {
+  const label = toAscii(c.component_label).replace(/\s+/g, ' ').trim()
+  if (c.is_dren) {
+    const m = /stacja\s*(\d+)\s*-?\s*(lewa|prawa)/i.exec(label)
+    return m ? `D${m[1]}${m[2][0].toUpperCase()}` : `Dren ${label}`
+  }
+  return QR_SHORT_NAMES[label.toLowerCase()] ?? label
+}
+
 /**
  * Treść kodu QR: nr zlecenia, seria i aktualna (ostatnio wpisana) seria każdego półfabrykatu — w JEDNEJ linii,
- * pozycje rozdzielone „; ”. Skaner działający jak klawiatura zamienia znak nowej linii na Enter, co ucina
- * odczyt po pierwszej pozycji (i np. wysyła formularz).
+ * pozycje rozdzielone „;”. Skaner działający jak klawiatura zamienia znak nowej linii na Enter, co ucina
+ * odczyt po pierwszej pozycji (i np. wysyła formularz). Przykład:
+ * ZLEC:Z/04/12/26;SERIA:A-41001;Osl.igly:2511;Zatyczka:2512;...;D1L:777;D1P:777
  */
 export function jobQrText(job: Pick<JobLabelData, 'order_number'>, series: string | null, components: LabelComponent[]): string {
-  const lines = [`ZLEC: ${job.order_number.trim()}`, `SERIA: ${series?.trim() || '-'}`]
+  const parts = [`ZLEC:${cleanQrValue(job.order_number)}`, `SERIA:${cleanQrValue(series ?? '') || '-'}`]
   ;[...components].sort((a, b) => a.sort_order - b.sort_order).forEach(c => {
-    const name = c.is_dren ? `Dren ${c.component_label}` : c.component_label
-    lines.push(`${name}: ${c.batch_number?.trim() || '-'}`)
+    parts.push(`${cleanQrValue(qrComponentName(c))}:${cleanQrValue(c.batch_number ?? '') || '-'}`)
   })
-  return toAscii(lines.map(line => line.replace(/[\t\r\n;]+/g, ' ').trim()).join('; '))
+  return toAscii(parts.join(';'))
 }
 
 /** Macierz modułów QR (true = ciemny), domyślnie korekcja błędów M. */
@@ -69,21 +98,23 @@ export function qrMatrix(text: string, ecc: 'M' | 'L' = 'M'): boolean[][] {
 }
 
 /**
- * SVG kodu QR; moduł jest wielokrotnością punktu 300 dpi (min. 3 punkty), żeby był ostry i czytelny.
- * Gdy przy korekcji M kod się nie mieści, próbujemy korekcji L (mniej modułów).
+ * SVG kodu QR; moduł jest wielokrotnością punktu 300 dpi, żeby był ostry. Wybieramy korekcję błędów (M albo L),
+ * przy której moduł wychodzi większy (przy remisie M - odporniejsza na zabrudzenia). Min. 3 punkty (0,25 mm).
  */
 export function qrSvg(text: string, maxSizeMm: number): string {
+  let best: { matrix: boolean[][]; modules: number; dots: number } | null = null
   for (const ecc of ['M', 'L'] as const) {
     const matrix = qrMatrix(text, ecc)
     const modules = matrix.length + 8 // strefa ciszy 4 moduły
     const dots = Math.floor(maxSizeMm / (modules * DOT_MM))
-    if (dots < 3) continue
-    const sizeMm = (modules * dots * DOT_MM).toFixed(3)
-    const path: string[] = []
-    matrix.forEach((row, r) => row.forEach((dark, c) => { if (dark) path.push(`M${c + 4} ${r + 4}h1v1h-1z`) }))
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${sizeMm}mm" height="${sizeMm}mm" viewBox="0 0 ${modules} ${modules}" shape-rendering="crispEdges" role="img" aria-label="Kod QR półfabrykatów"><path d="${path.join('')}"/></svg>`
+    if (dots >= 3 && (!best || dots > best.dots)) best = { matrix, modules, dots }
   }
-  throw new Error('Za dużo danych w kodzie QR, żeby zmieścił się czytelnie na etykiecie.')
+  if (!best) throw new Error('Za dużo danych w kodzie QR, żeby zmieścił się czytelnie na etykiecie.')
+  const { matrix, modules, dots } = best
+  const sizeMm = (modules * dots * DOT_MM).toFixed(3)
+  const path: string[] = []
+  matrix.forEach((row, r) => row.forEach((dark, c) => { if (dark) path.push(`M${c + 4} ${r + 4}h1v1h-1z`) }))
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${sizeMm}mm" height="${sizeMm}mm" viewBox="0 0 ${modules} ${modules}" shape-rendering="crispEdges" role="img" aria-label="Kod QR półfabrykatów"><path d="${path.join('')}"/></svg>`
 }
 
 // ─── Code 128 (seria pojemnika) ────────────────────────────────────────────
