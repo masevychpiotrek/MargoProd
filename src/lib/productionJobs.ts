@@ -100,6 +100,16 @@ export function productionDayError(value: string, lastDay: number | null): strin
   return null
 }
 
+/** Operator może poprawić numer zlecenia tylko tyle minut od startu (pilnuje też baza, migracja 089). */
+export const ORDER_NUMBER_EDIT_MINUTES = 30
+
+/** Ile minut zostało operatorowi na poprawienie numeru zlecenia (0 = już nie można). */
+export function orderNumberEditMinutesLeft(startedAt: string, now: Date = new Date()): number {
+  const started = new Date(startedAt).getTime()
+  if (Number.isNaN(started)) return 0
+  return Math.max(0, Math.ceil(ORDER_NUMBER_EDIT_MINUTES - (now.getTime() - started) / 60_000))
+}
+
 export function calculateQty(labelCount: number, multiplier: number): number {
   return labelCount * multiplier
 }

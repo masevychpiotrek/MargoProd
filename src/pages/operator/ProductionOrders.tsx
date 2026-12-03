@@ -8,7 +8,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { supabase, logAudit } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import {
-  ASSORTMENTS, calculateQty,
+  ASSORTMENTS, calculateQty, ORDER_NUMBER_EDIT_MINUTES, orderNumberEditMinutesLeft,
   isPlausibleBatchNumber, formatJobCopyText, formatDateTime,
   type AssortmentOption
 } from '@/lib/productionJobs'
@@ -397,6 +397,7 @@ export default function OperatorProductionOrders() {
 
   const startEditOrderNumber = () => {
     if (!job) return
+    if (orderNumberEditMinutesLeft(job.started_at) <= 0) return
     setOrderNumberEdit(job.order_number)
     setOrderNumberEditError('')
     setEditingOrderNumber(true)
@@ -409,6 +410,10 @@ export default function OperatorProductionOrders() {
       setOrderNumberEditError('Numer zlecenia nie może być pusty.')
       return
     }
+    if (value === job.order_number) { setEditingOrderNumber(false); return }
+    if (!window.confirm(`Zmienić numer TRWAJĄCEGO zlecenia ${job.order_number} na ${value}?
+
+To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe zlecenie, anuluj, zatwierdź bieżące i rozpocznij nowe.`)) return
     setSavingOrderNumber(true)
     const { error } = await supabase.from('production_jobs').update({ order_number: value }).eq('id', job.id)
     setSavingOrderNumber(false)
@@ -681,12 +686,14 @@ export default function OperatorProductionOrders() {
                       <button onClick={() => setEditingOrderNumber(false)} className="btn-secondary text-xs px-3">Anuluj</button>
                     </div>
                     {orderNumberEditError && <div className="text-xs text-red-300">{orderNumberEditError}</div>}
+                    <div className="text-xs text-navy-500">Tylko poprawa literówki (do {ORDER_NUMBER_EDIT_MINUTES} min od startu). Nowe zlecenie: zatwierdź to i rozpocznij nowe.</div>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
                     <div className="font-mono text-white">{job.order_number}</div>
-                    {!isLocked && (
-                      <button onClick={startEditOrderNumber} className="text-xs text-brand hover:text-brand-light underline">Edytuj</button>
+                    {!isLocked && orderNumberEditMinutesLeft(job.started_at) > 0 && (
+                      <button onClick={startEditOrderNumber} className="text-xs text-brand hover:text-brand-light underline"
+                        title={`Poprawa literówki — jeszcze ${orderNumberEditMinutesLeft(job.started_at)} min`}>Popraw numer</button>
                     )}
                   </div>
                 )}
