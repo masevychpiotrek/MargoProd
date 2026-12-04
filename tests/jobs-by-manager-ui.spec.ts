@@ -131,3 +131,51 @@ test('operator sees how many labels and pieces are left; the count goes down wit
   await expect(operator.getByRole('button', { name: /Nowy dzień produkcyjny/ })).toHaveCount(0)
   await operator.getByLabel('Do końca zlecenia').screenshot({ path: 'test-results/jobs-by-manager/remaining.png' })
 })
+
+test('after a new container the operator confirms the print; labels from another shift cannot be reprinted by the operator', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-03T08:00:00Z') })
+  const db = await mockDb(page)
+  db.jobs.push({ id: 'job-1', order_number: 'Z/45/11/26', assortment_name: 'IS PRO SAFETY 180 cm', label_count: 30, multiplier: 650,
+    calculated_qty: 19500, machine_id: 'a4', status: 'active', started_at: '2026-12-02T07:00:00Z', series_number: null, shift_type: 'III' })
+  // pojemnik z wczorajszej zmiany
+  const containers: Record<string, unknown>[] = [{ id: 'c1', job_id: 'job-1', label_no: 1, production_day: 410, container_no: 22, series_number: '41022',
+    batches: [], created_at: '2026-12-02T20:00:00Z', reprint_count: 0 }]
+  const calls: string[] = []
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' }
+  await page.route('http://127.0.0.1:4198/**', async route => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, body: '' })
+    const path = new URL(req.url()).pathname
+    const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object')
+    const body = (rows: unknown[]) => route.fulfill({ headers, body: JSON.stringify(single ? rows[0] ?? null : rows) })
+    if (path.endsWith('/app_feature_flags') || path.endsWith('/machine_label_settings')) return body([{ enabled: true }])
+    if (path.endsWith('/rpc/production_label_status')) {
+      return route.fulfill({ headers, body: JSON.stringify([{ enabled: true, series_prefix: null, current_day: 411, day_containers: containers.length - 1,
+        next_series: `411${String(containers.length).padStart(2, '0')}`, last_series: '41022' }]) })
+    }
+    if (path.endsWith('/rpc/production_job_start_container')) {
+      const c = { id: `c${containers.length + 1}`, job_id: 'job-1', label_no: containers.length + 1, production_day: 411, container_no: containers.length,
+        series_number: `411${String(containers.length).padStart(2, '0')}`, batches: [], created_at: new Date().toISOString(), reprint_count: 0 }
+      containers.push(c)
+      return route.fulfill({ headers, body: JSON.stringify(c) })
+    }
+    if (path.endsWith('/rpc/production_job_container_reprinted')) { calls.push(req.postDataJSON().p_container); return route.fulfill({ headers, body: '{}' }) }
+    if (path.endsWith('/production_job_containers')) return body(containers)
+    return route.fallback()
+  })
+  await page.goto('/tests/jobs-by-manager.html')
+  const operator = page.getByRole('region', { name: 'operator' })
+  await expect(operator.getByText('41022', { exact: true }).last()).toBeVisible()
+  await expect(operator.getByText('inna zmiana')).toBeVisible()
+  await expect(operator.getByRole('button', { name: 'Drukuj ponownie' })).toHaveCount(0)
+
+  await operator.getByRole('button', { name: /Nowy pojemnik — seria 41101/ }).click()
+  const confirm = operator.getByLabel('Potwierdzenie wydruku')
+  await expect(confirm).toContainText('Czy etykieta 41101 wydrukowała się poprawnie?')
+  await confirm.getByRole('button', { name: 'Nie — drukuj jeszcze raz' }).click()
+  await expect(operator.getByText('Etykieta 41101 wysłana ponownie do drukarki.')).toBeVisible()
+  expect(calls).toEqual(['c2'])
+  await confirm.getByRole('button', { name: 'Tak' }).click()
+  await expect(confirm).toHaveCount(0)
+  await expect(operator.getByRole('button', { name: 'Drukuj ponownie' })).toHaveCount(1)   // tylko etykieta z tej zmiany
+})

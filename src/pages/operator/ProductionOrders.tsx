@@ -780,7 +780,8 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
           )}
 
           {labelPrinting && <ProductionContainers job={job} machine={activeMachine} components={components}
-            operatorName={profile?.full_name ?? ''} locked={isLocked} />}
+            operatorName={profile?.full_name ?? ''} locked={isLocked}
+            shift={activeShift} canReprintAll={profile?.role === 'manager' || profile?.role === 'admin'} />}
 
           {confirmErrors.length > 0 && (
             <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 space-y-1">

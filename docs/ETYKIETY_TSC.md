@@ -34,6 +34,15 @@ przy pierwszym pojemniku na zmianie II albo III; dni bez produkcji nie zużywaj�
 zmiany dnia. Kierownik (*Zlecenia produkcyjne* → szczegóły zlecenia) i admin (*Konfiguracja maszyn*) mogą
 poprawić numer dnia ręcznie (nie mniejszy niż ostatnio użyty).
 
+Numer pojemnika `YY` liczy się **przez wszystkie zlecenia** automatu w danym dniu: gdy ostatnia etykieta zlecenia
+Z/45/11/26 to 41022, pierwszy pojemnik następnego zlecenia na tym automacie dostaje 41023 (etykieta 1 / N nowego
+zlecenia). Po 06:00 następnego dnia produkcyjnego numeracja zaczyna się od XXX01.
+
+Zmiana i ponowny wydruk (migracja 092): pojemnik należy do zmiany, na której go nadano (nie do zmiany, na której
+rozpoczęto zlecenie) — ta zmiana jest drukowana na etykiecie. Operator drukuje ponownie (KOPIA) tylko etykiety ze
+swojej bieżącej zmiany; etykiety z innych zmian — kierownik. Po nadaniu pojemnika operator odpowiada, czy etykieta
+wyszła; „Nie — drukuj jeszcze raz” drukuje ją ponownie bez „KOPIA” (pierwszej nie ma), wydruk jest liczony w bazie.
+
 Zabezpieczenia przed duplikatami (baza, migracja 088):
 
 - seria jest unikalna w całej bazie (dwa automaty bez litery z tym samym dniem → błąd z prośbą o literę),
@@ -104,6 +113,22 @@ Można wydrukować dowolny zakres numerów, np. ponownie samą etykietę nr 5.
    - Skala: **Domyślna (100%)**,
    - Nagłówki i stopki: **wyłączone**.
    Przeglądarka zapamięta te ustawienia.
+
+## Druk od razu po kliknięciu (bez okna druku)
+
+Strona WWW sama nie może pominąć okna druku. Robi to przeglądarka uruchomiona z opcją `--kiosk-printing`:
+drukuje od razu na **domyślną drukarkę Windows**, z jej domyślnymi ustawieniami (papier 100 × 80 mm
+ze sterownika; marginesy i skalę bierze ze strony etykiety).
+
+Na komputerze przy drukarce uruchom raz `scripts/Druk-etykiet-bez-okna.bat`. Skrypt:
+1. znajduje drukarkę etykiet po sterowniku TSC (nazwa może być inna, np. „AUTOMAT 3”) i — po potwierdzeniu —
+   ustawia ją jako domyślną oraz wyłącza „Windows zarządza drukarką domyślną”,
+2. tworzy na pulpicie skrót **MargoLine - druk etykiet** (Edge albo Chrome z `--kiosk-printing`,
+   osobny profil przeglądarki, okno aplikacji MargoLine).
+
+Etykiety drukuj, otwierając MargoLine **tym skrótem** (za pierwszym razem trzeba się zalogować).
+Zwykłe okno przeglądarki dalej pokazuje okno druku. Uwaga: w tym skrócie wszystko (też np. raporty)
+drukuje się od razu na drukarkę etykiet.
 
 ## Etykieta drukuje się wzdłuż rolki (na dwóch etykietach)
 

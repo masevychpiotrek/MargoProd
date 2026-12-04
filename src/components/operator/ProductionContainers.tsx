@@ -6,7 +6,7 @@ import {
   printJobLabels, loadLabelRotation, saveLabelRotation, LABEL_ROTATIONS,
   type LabelContainer, type LabelRotation
 } from '@/lib/labelPrint'
-import type { Machine, ProductionJob, ProductionJobComponent, ProductionJobContainer, ProductionLabelStatus } from '@/types/database'
+import type { Machine, ProductionJob, ProductionJobComponent, ProductionJobContainer, ProductionLabelStatus, Shift } from '@/types/database'
 
 function operatorOf(c: ProductionJobContainer): string | undefined {
   const p = c.operator
@@ -34,12 +34,16 @@ export async function fetchJobContainers(jobId: string): Promise<ProductionJobCo
 // jednym przyciskiem nadaje ją pojemnikowi i drukuje etykietę. Dzień zmienia się sam o 6:00 (migracja 091),
 // poprawia go kierownik/admin. Duplikaty blokuje baza (migracja 088). Licznik „do końca zlecenia” maleje
 // z każdym pojemnikiem (1 etykieta = przelicznik sztuk).
-export default function ProductionContainers({ job, machine, components, operatorName, locked }: {
+export default function ProductionContainers({ job, machine, components, operatorName, locked, shift, canReprintAll = false }: {
   job: ProductionJob
   machine: Pick<Machine, 'id' | 'code' | 'name'>
   components: ProductionJobComponent[]
   operatorName: string
   locked: boolean
+  /** Bieżąca zmiana operatora - jej typ trafia na etykietę; ponownie drukować może tylko etykiety z tej zmiany. */
+  shift?: Pick<Shift, 'shift_type' | 'started_at'> | null
+  /** Kierownik/admin: ponowny wydruk etykiet z każdej zmiany (operator tylko ze swojej - migracja 092). */
+  canReprintAll?: boolean
 }) {
   const [containers, setContainers] = useState<ProductionJobContainer[]>([])
   const [status, setStatus] = useState<ProductionLabelStatus | null>(null)
@@ -47,6 +51,8 @@ export default function ProductionContainers({ job, machine, components, operato
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
+  // Pojemnik nadany przed chwilą - pytamy, czy etykieta wyszła (okno druku mogło zostać anulowane).
+  const [justPrinted, setJustPrinted] = useState<ProductionJobContainer | null>(null)
 
   const refresh = async () => {
     try {
@@ -91,13 +97,26 @@ export default function ProductionContainers({ job, machine, components, operato
     const created = data as ProductionJobContainer
     await refresh()
     setInfo(`Pojemnik ${created.series_number} (etykieta ${created.label_no} / ${job.label_count}) — drukowanie etykiety.`)
-    await print({ ...created, operator: { full_name: operatorName }, shift: { shift_type: job.shift_type ?? '' } }, false)
+    const fresh = { ...created, operator: { full_name: operatorName }, shift: { shift_type: shift?.shift_type ?? job.shift_type ?? '' } }
+    setJustPrinted(fresh)
+    await print(fresh, false)
   }, 'Nie udało się rozpocząć pojemnika.')
+
+  // Etykieta nowego pojemnika nie wyszła (anulowane okno druku, zacięcie) - drukujemy ją jeszcze raz BEZ „KOPIA”,
+  // bo pierwszej nie ma. Wydruk i tak jest liczony w bazie (licznik wydruków).
+  const handleRetryFresh = (c: ProductionJobContainer) => void run(async () => {
+    await markContainerReprinted(c.id)
+    await print(c, false)
+    setInfo(`Etykieta ${c.series_number} wysłana ponownie do drukarki.`)
+  }, 'Nie udało się wydrukować.')
+
+  const ownShift = (c: ProductionJobContainer) => !!shift && new Date(c.created_at).getTime() >= new Date(shift.started_at).getTime()
 
   const handleReprint = (c: ProductionJobContainer) => {
     if (!window.confirm(`Wydrukować ponownie etykietę ${c.series_number}? Wydruk będzie oznaczony „KOPIA” — zniszcz uszkodzoną etykietę.`)) return
     void run(async () => {
-      await markContainerReprinted(c.id)
+      const { error: rpcError } = await supabase.rpc('production_job_container_reprinted', { p_container: c.id })
+      if (rpcError) throw new Error(rpcError.message)
       await print(c, true)
       await refresh()
     }, 'Nie udało się wydrukować.')
@@ -165,6 +184,16 @@ export default function ProductionContainers({ job, machine, components, operato
         Numer dnia może poprawić kierownik.
       </p>
 
+      {justPrinted && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2" aria-label="Potwierdzenie wydruku">
+          <p className="text-sm text-amber-200">Czy etykieta <b className="font-mono">{justPrinted.series_number}</b> wydrukowała się poprawnie?</p>
+          <div className="flex gap-2">
+            <button onClick={() => setJustPrinted(null)} disabled={busy} className="btn-primary flex-1 py-2 disabled:opacity-40">Tak</button>
+            <button onClick={() => handleRetryFresh(justPrinted)} disabled={busy} className="btn-secondary flex-1 py-2 disabled:opacity-40">Nie — drukuj jeszcze raz</button>
+          </div>
+        </div>
+      )}
+
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       {info && <p className="text-sm text-emerald-300">{info}</p>}
 
@@ -177,7 +206,9 @@ export default function ProductionContainers({ job, machine, components, operato
                 etyk. {c.label_no} · {new Date(c.created_at).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
                 {(c.reprint_count ?? 0) > 0 && <> · kopie: {c.reprint_count}</>}
               </span>
-              <button onClick={() => handleReprint(c)} disabled={busy} className="btn-secondary text-xs px-3 py-1 disabled:opacity-40">Drukuj ponownie</button>
+              {canReprintAll || ownShift(c)
+                ? <button onClick={() => handleReprint(c)} disabled={busy} className="btn-secondary text-xs px-3 py-1 disabled:opacity-40">Drukuj ponownie</button>
+                : <span className="text-xs text-navy-500" title="Ponowny wydruk etykiety z innej zmiany - tylko kierownik">inna zmiana</span>}
             </div>
           ))}
         </div>
