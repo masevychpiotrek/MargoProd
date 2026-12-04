@@ -1,6 +1,8 @@
 // Stałe dla ustandaryzowanego zgłaszania przyczyn niskiej wydajności / nadmiernego odrzutu
 // (rozbudowa "Komentarz do wyniku" / "Komentarz do odrzutu" w src/pages/operator/Report.tsx)
 
+import { PRESET_CATEGORY_LABELS, STATION_NAMES } from './issuePresets'
+
 export type ReportIssueType = 'downtime' | 'reject'
 
 export interface IssueOption {
@@ -17,7 +19,7 @@ const STATION_NUMBERS = [
 
 export const STATIONS: IssueOption[] = STATION_NUMBERS.map(n => ({
   value: `st_${n}`,
-  label: `Stacja ${n}`
+  label: STATION_NAMES[n] ? `Stacja ${n} · ${STATION_NAMES[n]}` : `Stacja ${n}`
 }))
 
 export const GENERAL_CATEGORIES: IssueOption[] = [
@@ -122,7 +124,7 @@ export function problemCategoriesFor(type: ReportIssueType): IssueOption[] {
 
 export function problemCategoryLabel(type: ReportIssueType, value: string | null | undefined): string {
   if (!value) return '—'
-  return problemCategoriesFor(type).find(o => o.value === value)?.label ?? value
+  return problemCategoriesFor(type).find(o => o.value === value)?.label ?? PRESET_CATEGORY_LABELS[value] ?? value
 }
 
 // ─── Status zgłoszenia ───────────────────────────────────────────────────────

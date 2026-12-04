@@ -30,7 +30,7 @@ export interface IssueStationAllocation {
   pct: number
 }
 
-export type IssueValidatedBy = 'ai' | 'heuristic'
+export type IssueValidatedBy = 'ai' | 'heuristic' | 'preset'
 export type IssueStatus =
   | 'rozwiazane_operator' | 'rozwiazane_lider' | 'rozwiazane_ur'
   | 'wystepuje_nadal' | 'wymaga_analizy' | 'wymaga_czesci'

@@ -10,8 +10,8 @@ import { useTestMode } from '@/hooks/useTestMode'
 import { formatHourBlock, efficiencyColor, efficiencyBg, cn, SHIFT_HOURS, canEnterHourlyReport, getReportEntryOpenAt, isShiftPastAutoClose, getReportBlockEndAt, getShiftStartAt, getSessionEntryHours } from '@/lib/utils'
 import { isProReportStart, overlapMilliseconds } from '@/lib/isProProduction'
 import { syncProductionAlert } from '@/lib/productionAlerts'
-import { STATIONS, GENERAL_CATEGORIES, problemCategoryLabel, stationLabel, primaryStation, localHeuristicCheck, type ReportIssueType } from '@/lib/issueReports'
-import { checkIssueDescription, type IssueCheckResult } from '@/lib/aiIssueValidation'
+import IssuePicker from '@/components/operator/IssuePicker'
+import { EMPTY_SELECTION, REJECT_STATIONS_CODE, checkSelection, describeSelection, loadIssuePresets, resolvePresets, selectionFromReport, selectionIsEmpty, stationValue, statusValue, storedIssue, DEFAULT_PRESETS, type IssuePreset, type IssueSelection } from '@/lib/issuePresets'
 import type { HourlyReport, ShiftType } from '@/types/database'
 
 const TARGET = 3200 // manufacturer EPQ base
@@ -31,56 +31,6 @@ function formatTestBlock(slot: number) {
 
 function calcEfficiency(good: number, target: number) {
   return target > 0 ? Math.round(good / target * 100) : 0
-}
-
-function getRobotHint(errors: string[]) {
-  const first = errors[0]?.toLowerCase() ?? ''
-  if (first.includes('progu') || first.includes('wyjasnienia')) return 'Wynik jest ponizej progu wyjasnienia. Dopisz krotko przyczyne, zeby kierownik nie musial zgadywac.'
-  if (first.includes('odrzut')) return 'Odrzut przekroczyl 5%. Dopisz krotko przyczyne, zeby bylo wiadomo co sie stalo.'
-  if (first.includes('istnieje')) return 'Ten przedzial jest juz zapisany. Wybierz kolejna godzine z listy.'
-  if (first.includes('male')) return 'Liczniki sa narastajace. Nowy stan nie moze byc mniejszy od poprzedniego.'
-  if (first.includes('wpisz')) return 'Brakuje mi kilku pol. Uzupelnij je po kolei, a przestane marudzic.'
-  return 'Cos mi tu nie pasuje. Zerknij na liste ponizej i popraw dane przed zapisem.'
-}
-
-function ValidationRobot({ errors }: { errors: string[] }) {
-  return (
-    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 mb-3 flex gap-4 items-start animate-fade-in">
-      <div className="relative shrink-0 mt-1">
-        <div className="absolute -top-2 left-1/2 h-2 w-px bg-amber-300/80" />
-        <div className="absolute -top-3 left-1/2 -translate-x-1/2 h-2 w-2 rounded-full bg-amber-300 shadow-sm shadow-amber-300/60" />
-        <div className="w-14 h-12 rounded-xl bg-navy-900 border border-amber-400/50 shadow-inner shadow-amber-500/10 flex flex-col items-center justify-center gap-1">
-          <div className="flex gap-2">
-            <span className="w-2 h-2 rounded-full bg-cyan-300 shadow-sm shadow-cyan-300/80 animate-pulse" />
-            <span className="w-2 h-2 rounded-full bg-cyan-300 shadow-sm shadow-cyan-300/80 animate-pulse" />
-          </div>
-          <div className="w-5 h-1 rounded-full bg-amber-300/80" />
-        </div>
-        <div className="mx-auto mt-1 w-8 h-3 rounded-b-lg bg-navy-900 border-x border-b border-amber-400/40" />
-      </div>
-      <div className="min-w-0">
-        <div className="text-amber-300 font-bold text-sm">Kontroler raportu</div>
-        <div className="text-sm text-amber-100 mt-1">{getRobotHint(errors)}</div>
-        {errors.length > 1 && <div className="text-xs text-amber-300/80 mt-2">Do poprawy: {errors.length} pozycje.</div>}
-      </div>
-    </div>
-  )
-}
-
-function errorTargetSelector(error: string) {
-  const text = error.toLowerCase()
-  if (text.includes('blok') || text.includes('godzin') || text.includes('raport za')) return '[data-error-target="hour"]'
-  if (text.includes('zlecen')) return '[data-error-target="order"]'
-  if (text.includes('odrzut')) return '[data-error-target="reject"]'
-  if (text.includes('przyczyna') || text.includes('ponizej normy') || text.includes('poniżej normy') || text.includes('progu wyjasnienia')) return '[data-error-target="reason"]'
-  if (text.includes('licznik dobrych') || text.includes('licznik odrzutu') || text.includes('przyrost') || text.includes('normy')) return '[data-error-target="production"]'
-  return '[data-error-target="errors"]'
-}
-
-function reportValidationError(error: string) {
-  window.dispatchEvent(new CustomEvent('margoprod:validation-error', {
-    detail: { message: error, selector: errorTargetSelector(error) }
-  }))
 }
 
 function getSaveErrorMessage(message: string) {
@@ -144,174 +94,6 @@ function CounterInput({ label, sublabel, value, onChange, prevValue, color = 'te
   )
 }
 
-// ── IssueStationAndCheck ────────────────────────────────────────────────────
-interface StationAllocation { value: string; pct: number }
-
-const ALL_STATION_OPTIONS = [
-  { group: 'Stacje', items: STATIONS },
-  { group: 'Kategorie ogólne', items: GENERAL_CATEGORIES }
-]
-
-function IssueStationAndCheck({
-  reportType, stations, onStationsChange, text, checking, check, isStale,
-  cause, onCauseChange
-}: {
-  reportType: ReportIssueType
-  stations: StationAllocation[]
-  onStationsChange: (next: StationAllocation[]) => void
-  text: string
-  checking: boolean
-  check: IssueCheckResult | null
-  isStale: boolean
-  cause: string
-  onCauseChange: (v: string) => void
-}) {
-  const [pendingStation, setPendingStation] = useState('')
-  const usedValues = new Set(stations.map(s => s.value))
-  const stillMissingStations = (check?.additionalStationsFound ?? []).filter(a => !usedValues.has(a.value))
-  const step1Done = stations.length > 0
-  const step2Done = step1Done && text.trim().length > 0
-  const steps = [
-    { label: 'Wybierz stacje', done: step1Done },
-    { label: 'Opisz problem', done: step2Done },
-    { label: 'Zapisz raport', done: false }
-  ]
-  const pctSum = stations.reduce((s, a) => s + (Number.isFinite(a.pct) ? a.pct : 0), 0)
-
-  const addStation = () => {
-    if (!pendingStation || usedValues.has(pendingStation)) return
-    const defaultPct = stations.length === 0 ? 100 : 0
-    onStationsChange([...stations, { value: pendingStation, pct: defaultPct }])
-    setPendingStation('')
-  }
-  const removeStation = (value: string) => onStationsChange(stations.filter(s => s.value !== value))
-  const updatePct = (value: string, pct: number) => onStationsChange(stations.map(s => s.value === value ? { ...s, pct } : s))
-  const addAllMissingStations = () => {
-    if (stillMissingStations.length === 0) return
-    onStationsChange([...stations, ...stillMissingStations.map(a => ({ value: a.value, pct: 0 }))])
-  }
-
-  return (
-    <div className="space-y-3 mt-3 pt-3 border-t border-navy-700">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {steps.map((s, i) => (
-          <div key={s.label} className="flex items-center gap-1.5">
-            <div className={cn(
-              'w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0',
-              s.done ? 'bg-green-500 text-white' : 'bg-navy-700 text-navy-400'
-            )}>
-              {s.done ? '✓' : i + 1}
-            </div>
-            <span className={cn('text-[11px]', s.done ? 'text-green-400' : 'text-navy-400')}>{s.label}</span>
-            {i < steps.length - 1 && <span className="text-navy-600">→</span>}
-          </div>
-        ))}
-      </div>
-
-      <div>
-        <label className="text-xs text-navy-400 mb-1.5 block">Stacja / obszar problemu * <span className="text-navy-500 normal-case font-normal">(można dodać kilka)</span></label>
-
-        {stations.length > 0 && (
-          <div className="space-y-2 mb-2">
-            {stations.map(s => (
-              <div key={s.value} className="flex items-center gap-2 rounded-lg bg-navy-900 border border-navy-600 px-3 py-2">
-                <span className="flex-1 text-sm text-white truncate">{stationLabel(s.value)}</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={s.pct}
-                  onChange={e => updatePct(s.value, Math.max(0, Math.min(100, parseInt(e.target.value) || 0)))}
-                  className="w-16 bg-navy-800 border border-navy-600 rounded-lg px-2 py-1 text-sm text-white text-right font-mono"
-                />
-                <span className="text-navy-400 text-xs">%</span>
-                <button type="button" onClick={() => removeStation(s.value)} className="text-navy-400 hover:text-red-400 text-sm px-1">✕</button>
-              </div>
-            ))}
-            <div className={cn('text-xs', pctSum === 100 ? 'text-green-400' : 'text-navy-500')}>
-              Suma udziałów: {pctSum}% {pctSum !== 100 && '(orientacyjnie, nie musi dać dokładnie 100%)'}
-            </div>
-          </div>
-        )}
-
-        <div className="flex gap-2">
-          <select value={pendingStation} onChange={e => setPendingStation(e.target.value)} className="input text-sm flex-1">
-            <option value="">Dodaj stację lub kategorię...</option>
-            {ALL_STATION_OPTIONS.map(group => (
-              <optgroup key={group.group} label={group.group}>
-                {group.items.filter(o => !usedValues.has(o.value)).map(o => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-          <button type="button" onClick={addStation} disabled={!pendingStation} className="btn-secondary text-xs px-3 disabled:opacity-40">
-            Dodaj
-          </button>
-        </div>
-      </div>
-
-      {(checking || (isStale && text.trim().length > 0 && stations.length > 0)) && (
-        <div className="flex items-center gap-2 text-xs text-navy-400">
-          <span className="inline-block w-3 h-3 rounded-full border-2 border-navy-600 border-t-brand animate-spin" />
-          AI porządkuje opis...
-        </div>
-      )}
-
-      {check && !isStale && (
-        check.ok ? (
-          <div className="rounded-xl border border-brand/30 bg-brand/5 p-3 space-y-2 text-sm">
-            <div className="text-brand font-bold text-xs uppercase tracking-wider">
-              Tak zapisze się ten wpis
-            </div>
-            {check.standardizedDescription && (
-              <div className="rounded-lg bg-navy-900/60 border border-brand/20 p-2.5">
-                <div className="text-white font-medium">„{check.standardizedDescription}”</div>
-              </div>
-            )}
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {check.category && <div className="text-white text-xs"><span className="text-navy-400">Kategoria: </span>{problemCategoryLabel(reportType, check.category)}</div>}
-              {check.problemName && <div className="text-white text-xs"><span className="text-navy-400">Problem: </span>{check.problemName}</div>}
-              {check.effect && <div className="text-white text-xs"><span className="text-navy-400">Skutek: </span>{check.effect}</div>}
-            </div>
-            {check.askCause && (
-              <div className="mt-1">
-                <label className="text-xs text-navy-400 block mb-1">Czy wiadomo, co było przyczyną? (opcjonalnie)</label>
-                <input
-                  value={cause}
-                  onChange={e => onCauseChange(e.target.value)}
-                  placeholder="Np. poluzowany docisk, zużyta uszczelka..."
-                  className="input text-sm w-full"
-                />
-              </div>
-            )}
-            {check.stationMismatch && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-amber-300 text-xs">
-                {check.mismatchMessage || 'Opis może nie pasować do wybranych stacji — sprawdź wybór.'}
-              </div>
-            )}
-            {stillMissingStations.length > 0 && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2">
-                <div className="text-amber-300 text-xs">
-                  W opisie wspomniane są stacje, których nie dodano: {stillMissingStations.map(s => s.label).join(', ')}.
-                </div>
-                <button type="button" onClick={addAllMissingStations} className="mt-2 rounded-lg border border-amber-500/50 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-200 hover:bg-amber-500/25">
-                  + Dodaj wszystkie ({stillMissingStations.length})
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1 text-sm text-amber-300">
-            <div className="font-bold text-xs uppercase tracking-wider">Podpowiedź AI</div>
-            <div>{check.message}</div>
-          </div>
-        )
-      )}
-    </div>
-  )
-}
-
 // ── MAIN COMPONENT ────────────────────────────────────────────────────────
 export default function OperatorReport() {
   const navigate = useNavigate()
@@ -347,20 +129,10 @@ export default function OperatorReport() {
   const [counterGood,    setCounterGood]    = useState('')
   const [counterReject,  setCounterReject]  = useState('')
 
-  const [downtimeReason, setDowntimeReason] = useState('')
-  const [rejectReason,   setRejectReason]   = useState('')
-  const [notes,          setNotes]          = useState('')
-
-  const [downtimeStations, setDowntimeStations] = useState<StationAllocation[]>([])
-  const [rejectStations,   setRejectStations]   = useState<StationAllocation[]>([])
-  const [downtimeCheck,       setDowntimeCheck]       = useState<IssueCheckResult | null>(null)
-  const [rejectCheck,         setRejectCheck]         = useState<IssueCheckResult | null>(null)
-  const [downtimeCheckedText, setDowntimeCheckedText] = useState<string | null>(null)
-  const [rejectCheckedText,   setRejectCheckedText]   = useState<string | null>(null)
-  const [downtimeChecking, setDowntimeChecking] = useState(false)
-  const [rejectChecking,   setRejectChecking]   = useState(false)
-  const [downtimeCause, setDowntimeCause] = useState('')
-  const [rejectCause,   setRejectCause]   = useState('')
+  const [downtimeSel, setDowntimeSel] = useState<IssueSelection>(EMPTY_SELECTION)
+  const [rejectSel,   setRejectSel]   = useState<IssueSelection>(EMPTY_SELECTION)
+  const [notes,       setNotes]       = useState('')
+  const [presetRows,  setPresetRows]  = useState<IssuePreset[]>(DEFAULT_PRESETS)
   const existingReports = allReports.filter(r => !r.is_segment_close && (!production.segments.length || r.segment_id === production.active?.id))
   const [editingReportId, setEditingReportId] = useState<string | null>(null)
   const [saving,  setSaving]  = useState(false)
@@ -384,6 +156,12 @@ export default function OperatorReport() {
   const [finishNotes,          setFinishNotes]          = useState('')
   const [savingFinish,         setSavingFinish]         = useState(false)
   const reportsRequestSeq = useRef(0)
+
+  useEffect(() => {
+    let cancelled = false
+    loadIssuePresets(activeShift?.machine_id).then(({ rows }) => { if (!cancelled) setPresetRows(rows) })
+    return () => { cancelled = true }
+  }, [activeShift?.machine_id])
 
   useEffect(() => {
     if (!activeShift) { navigate('/operator/shift'); return }
@@ -541,28 +319,37 @@ export default function OperatorReport() {
   const explanationTarget = Math.round(EXPLANATION_TARGET * productionMinutes / 60)
   const belowTarget = !testMode && explanationTarget > 0 && incGood > 0 && incGood < explanationTarget
   const rejectAboveLimit = !testMode && rejectPct > 5
-  const downtimeNeedsCheck = (belowTarget || downtimeReason.trim().length > 0)
-  const rejectNeedsCheck = (rejectAboveLimit || rejectReason.trim().length > 0)
-  // Klucz sprawdzenia obejmuje tekst ORAZ wybrane stacje - zmiana ktorejkolwiek
-  // z tych rzeczy powoduje automatyczne, ciche odswiezenie podgladu AI.
-  const downtimeStationValues = new Set(downtimeStations.map(s => s.value))
-  const rejectStationValues = new Set(rejectStations.map(s => s.value))
-  const downtimeCheckKey = [...downtimeStationValues].sort().join(',') + '|' + downtimeReason
-  const rejectCheckKey = [...rejectStationValues].sort().join(',') + '|' + rejectReason
-  const downtimeCheckStale = downtimeCheckedText !== downtimeCheckKey
-  const rejectCheckStale = rejectCheckedText !== rejectCheckKey
-  const countPriorStationOverlap = (stations: StationAllocation[], field: 'downtime' | 'reject') => {
-    if (stations.length === 0) return 0
-    const values = new Set(stations.map(s => s.value))
-    return existingReports.filter(r => {
-      const arr = field === 'downtime' ? r.downtime_stations : r.reject_stations
-      if (arr && arr.length) return arr.some(a => values.has(a.station))
-      const single = field === 'downtime' ? r.downtime_station : r.reject_station
-      return single ? values.has(single) : false
-    }).length
-  }
-  const downtimePriorCount = countPriorStationOverlap(downtimeStations, 'downtime')
-  const rejectPriorCount = countPriorStationOverlap(rejectStations, 'reject')
+  const downtimePresets = resolvePresets(presetRows, activeShift?.machine_id, 'downtime')
+  const rejectPresets = resolvePresets(presetRows, activeShift?.machine_id, 'reject')
+  const downtimePreset = downtimePresets.find(p => p.code === downtimeSel.code)
+  const rejectPreset = rejectPresets.find(p => p.code === rejectSel.code && p.code !== REJECT_STATIONS_CODE)
+  const downtimeFilled = !selectionIsEmpty(downtimeSel)
+  const rejectFilled = !selectionIsEmpty(rejectSel)
+  const downtimeFinalText = downtimeFilled ? describeSelection(downtimePreset, downtimeSel, 'downtime') : ''
+  const rejectFinalText = rejectFilled ? describeSelection(rejectPreset, rejectSel, 'reject') : ''
+  // „Jak w poprzedniej godzinie” - ostatni wpis przed wybraną godziną, jeśli miał przyczynę.
+  const lastWithIssue = [...previousReports].reverse()
+  const prevDowntimeReport = lastWithIssue.find(r => r.downtime_reason?.trim() && r.downtime_validated_by === 'preset')
+  const prevRejectReport = lastWithIssue.find(r => r.reject_reason?.trim() && r.reject_validated_by === 'preset')
+  const prevDowntimeSel = prevDowntimeReport
+    ? { ...selectionFromReport(downtimePresets, 'downtime', storedIssue(prevDowntimeReport as unknown as Record<string, unknown>, 'downtime')), minutes: null, action: null, resolved: null, note: '' }
+    : null
+  const prevRejectSel = prevRejectReport
+    ? { ...selectionFromReport(rejectPresets, 'reject', storedIssue(prevRejectReport as unknown as Record<string, unknown>, 'reject')), minutes: null, action: null, resolved: null, note: '' }
+    : null
+  // „Ta sama przyczyna co przestój” - gdy obszar przestoju ma odpowiednik w przyczynach odrzutu
+  // (np. taśma → kontrola 20); stacja kontrolna ustawia się sama, jeśli jest jedna.
+  const sameAsPreset = downtimeSel.code && downtimeSel.code !== 'inne'
+    ? rejectPresets.find(p => p.code === downtimeSel.code && p.code !== REJECT_STATIONS_CODE)
+    : undefined
+  const sameAsDowntime: IssueSelection | null = sameAsPreset
+    ? {
+        code: sameAsPreset.code,
+        option: sameAsPreset.options.includes(downtimeSel.option ?? '') ? downtimeSel.option : null,
+        station: sameAsPreset.station_hints.length === 1 ? sameAsPreset.station_hints[0] : rejectSel.station,
+        note: '', minutes: null, action: null, resolved: null
+      }
+    : null
   const alreadyReported = existingReports.some(r => r.hour_start === selectedHour && r.id !== editingReportId)
   const currentSlot = testMode ? Math.floor(now.getMinutes() / 3) : hour
   const currentSlotBelongsToShift = testMode || shiftHours.includes(currentSlot)
@@ -590,97 +377,20 @@ export default function OperatorReport() {
     setSelectedHour(lastReport.hour_start)
     setCounterGood(String(baseGood + (lastReport.good_count ?? 0)))
     setCounterReject(String(baseReject + (lastReport.reject_count ?? 0)))
-    setDowntimeReason(lastReport.downtime_reason ?? '')
-    setRejectReason(lastReport.reject_reason ?? '')
+    setDowntimeSel(selectionFromReport(downtimePresets, 'downtime', storedIssue(lastReport as unknown as Record<string, unknown>, 'downtime')))
+    setRejectSel(selectionFromReport(rejectPresets, 'reject', storedIssue(lastReport as unknown as Record<string, unknown>, 'reject')))
     setNotes(lastReport.notes ?? '')
-    setDowntimeStations(
-      lastReport.downtime_stations?.length
-        ? lastReport.downtime_stations.map(a => ({ value: a.station, pct: a.pct }))
-        : (lastReport.downtime_station ? [{ value: lastReport.downtime_station, pct: 100 }] : [])
-    )
-    setRejectStations(
-      lastReport.reject_stations?.length
-        ? lastReport.reject_stations.map(a => ({ value: a.station, pct: a.pct }))
-        : (lastReport.reject_station ? [{ value: lastReport.reject_station, pct: 100 }] : [])
-    )
-    resetIssueChecks()
     setErrors([])
   }
-
-  const resetIssueChecks = () => {
-    setDowntimeCheck(null); setRejectCheck(null)
-    setDowntimeCheckedText(null); setRejectCheckedText(null)
-    setDowntimeCause(''); setRejectCause('')
-  }
-
-  const runDowntimeCheck = async () => {
-    if (downtimeStations.length === 0 || !downtimeReason.trim()) return
-    const key = downtimeCheckKey
-    setDowntimeChecking(true)
-    try {
-      const result = await checkIssueDescription({
-        reportType: 'downtime',
-        stations: downtimeStations.map(s => ({ value: s.value, label: stationLabel(s.value), pct: s.pct })),
-        machineName: activeMachine?.name ?? '',
-        text: downtimeReason,
-        priorOccurrencesThisShift: downtimePriorCount
-      })
-      setDowntimeCheck(result)
-      setDowntimeCheckedText(key)
-    } finally {
-      setDowntimeChecking(false)
-    }
-  }
-
-  const runRejectCheck = async () => {
-    if (rejectStations.length === 0 || !rejectReason.trim()) return
-    const key = rejectCheckKey
-    setRejectChecking(true)
-    try {
-      const result = await checkIssueDescription({
-        reportType: 'reject',
-        stations: rejectStations.map(s => ({ value: s.value, label: stationLabel(s.value), pct: s.pct })),
-        machineName: activeMachine?.name ?? '',
-        text: rejectReason,
-        priorOccurrencesThisShift: rejectPriorCount
-      })
-      setRejectCheck(result)
-      setRejectCheckedText(key)
-    } finally {
-      setRejectChecking(false)
-    }
-  }
-
-  // AI dziala jak asystent piszacy na zywo: ~1.2s po przerwaniu pisania
-  // (albo po zmianie stacji) samo porzadkuje opis i pokazuje podglad wpisu.
-  // Zadnych przyciskow, zadnego blokowania - operator tylko pisze.
-  useEffect(() => {
-    if (downtimeStations.length === 0 || !downtimeReason.trim()) return
-    if (!downtimeCheckStale || downtimeChecking) return
-    const t = window.setTimeout(() => { void runDowntimeCheck() }, 1200)
-    return () => window.clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [downtimeCheckKey, downtimeChecking])
-
-  useEffect(() => {
-    if (rejectStations.length === 0 || !rejectReason.trim()) return
-    if (!rejectCheckStale || rejectChecking) return
-    const t = window.setTimeout(() => { void runRejectCheck() }, 1200)
-    return () => window.clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rejectCheckKey, rejectChecking])
 
   const cancelEditReport = () => {
     setEditingReportId(null)
     setCounterGood('')
     setCounterReject('')
-    setDowntimeReason('')
-    setRejectReason('')
+    setDowntimeSel(EMPTY_SELECTION)
+    setRejectSel(EMPTY_SELECTION)
     setNotes('')
     setOrderQty('')
-    setDowntimeStations([])
-    setRejectStations([])
-    resetIssueChecks()
     setErrors([])
   }
 
@@ -707,7 +417,6 @@ export default function OperatorReport() {
     } else {
       const message = getSaveErrorMessage(error.message)
       setErrors([message])
-      reportValidationError(message)
     }
     setSavingFinish(false)
   }
@@ -725,23 +434,15 @@ export default function OperatorReport() {
     }
     if (mustFillPreviousHour && firstMissingHour !== undefined) errs.push(`Najpierw wpisz zalegly blok ${formatHourBlock(firstMissingHour)}`)
     if (ORDERS_ENABLED && !testMode && !activeOrderId) errs.push('Wybierz aktywne zlecenie produkcyjne')
-    if (belowTarget && !downtimeReason.trim()) errs.push(`Wpisz przyczyne wyniku ponizej progu wyjasnienia: przyrost ${incGood} szt przy progu ${explanationTarget} szt`)
-    if (rejectAboveLimit && !rejectReason.trim()) errs.push(`Wpisz przyczyne odrzutu powyzej 5%: odrzut ${rejectPct}%`)
-    // AI nie blokuje zapisu - dziala doradczo. Blokuje wylacznie natychmiastowa,
-    // lokalna kontrola ewidentnych ogolnikow (bez czekania na siec).
-    if (downtimeNeedsCheck) {
-      if (downtimeStations.length === 0) errs.push('Wybierz przynajmniej jedna stacje lub kategorie ogolna dla komentarza do wyniku')
-      else {
-        const h = localHeuristicCheck(downtimeReason)
-        if (!h.ok) errs.push(h.message || 'Opis komentarza do wyniku jest zbyt ogolny - dopisz co konkretnie sie stalo')
-      }
+    // Przyczyna wymagana tylko przy wyniku ponizej progu / odrzucie powyzej 5%.
+    // Jesli operator cos wybral dobrowolnie, sprawdzamy tylko kompletnosc wyboru.
+    if (belowTarget || downtimeFilled) {
+      const c = checkSelection(downtimePreset, downtimeSel, 'downtime', 'Komentarz do wyniku', belowTarget, Math.max(1, Math.round(productionMinutes)))
+      if (!c.ok && c.message) errs.push(c.message)
     }
-    if (rejectNeedsCheck) {
-      if (rejectStations.length === 0) errs.push('Wybierz przynajmniej jedna stacje lub kategorie ogolna dla komentarza do odrzutu')
-      else {
-        const h = localHeuristicCheck(rejectReason)
-        if (!h.ok) errs.push(h.message || 'Opis komentarza do odrzutu jest zbyt ogolny - dopisz co konkretnie sie stalo')
-      }
+    if (rejectAboveLimit || rejectFilled) {
+      const c = checkSelection(rejectPreset, rejectSel, 'reject', 'Komentarz do odrzutu')
+      if (!c.ok && c.message) errs.push(c.message)
     }
     if (alreadyReported) errs.push(`Raport za ${testMode ? formatTestBlock(selectedHour) : formatHourBlock(selectedHour)} juz istnieje`)
     if (activeOrderId && orderQtyVal > incGood) errs.push('Sztuki na zlecenie nie moga byc wieksze niz przyrost dobrych sztuk')
@@ -749,32 +450,10 @@ export default function OperatorReport() {
     if (counterReject !== '' && prevReject > 0 && curReject < prevReject) errs.push('Licznik odrzutu nie moze malec')
     return errs
   }
-  // Operator wpisuje wlasnymi slowami, ale gdy AI zdazylo uporzadkowac opis
-  // (i tekst/stacje sie nie zmienily), do bazy trafia wersja raportowa AI.
-  // Jesli operator dopisal przyczyne w polu "Czy wiadomo, co bylo przyczyna?",
-  // doklejamy ja na koncu opisu.
-  const appendCause = (text: string, cause: string) => {
-    const c = cause.trim()
-    if (!c) return text
-    const base = text.trim().replace(/[.。]?$/, '.')
-    return `${base} Przyczyna: ${c}${/[.!?]$/.test(c) ? '' : '.'}`
-  }
-  const downtimeFinalText = appendCause(
-    (!downtimeCheckStale && downtimeCheck?.ok && downtimeCheck.standardizedDescription)
-      ? downtimeCheck.standardizedDescription
-      : downtimeReason,
-    downtimeCause
-  )
-  const rejectFinalText = appendCause(
-    (!rejectCheckStale && rejectCheck?.ok && rejectCheck.standardizedDescription)
-      ? rejectCheck.standardizedDescription
-      : rejectReason,
-    rejectCause
-  )
 
   const handleSave = async () => {
     const errs = validate()
-    if (errs.length) { setErrors(errs); reportValidationError(errs[0]); return }
+    if (errs.length) { setErrors(errs); return }
     if (!activeShift || !profile) return
     setSaving(true); setErrors([])
     try {
@@ -791,13 +470,11 @@ export default function OperatorReport() {
       if (currentReportsError) {
         const message = getSaveErrorMessage(currentReportsError.message)
         setErrors([message])
-        reportValidationError(message)
         return
       }
       if (currentReports && currentReports.id !== editingReportId) {
         const message = `Raport za ${testMode ? formatTestBlock(selectedHour) : formatHourBlock(selectedHour)} zostal juz zapisany na innym urzadzeniu`
         setErrors([message])
-        reportValidationError(message)
         await loadReports()
         return
       }
@@ -808,22 +485,26 @@ export default function OperatorReport() {
         good_count: incGood, reject_count: incReject, total_count: curGood,
         counter_good: curGood, counter_reject: curReject,
         runtime_min: Math.round(productionMinutes), ready_min: 0, alarm_min: 0,
-        downtime_min: 0, micro_stoppage_min: 0, changeover_min: 0, failure_min: 0,
+        downtime_min: downtimeFilled ? (downtimeSel.minutes ?? 0) : 0, micro_stoppage_min: 0, changeover_min: 0, failure_min: 0,
         counter_runtime: null, counter_ready: null, counter_alarm: null,
         target: reportTarget,
         downtime_reason: downtimeFinalText || (testMode && explanationTarget > 0 && incGood < explanationTarget ? 'Tryb testowy' : null),
         reject_reason: rejectFinalText || null,
         notes: notes || null,
-        downtime_station: downtimeReason.trim() ? primaryStation(downtimeStations.map(s => ({ station: s.value, pct: s.pct }))) : null,
-        downtime_stations: downtimeReason.trim() && downtimeStations.length ? downtimeStations.map(s => ({ station: s.value, pct: s.pct })) : null,
-        downtime_category: downtimeReason.trim() ? (downtimeCheck?.category ?? null) : null,
-        downtime_problem_name: downtimeReason.trim() ? (downtimeCheck?.problemName ?? null) : null,
-        downtime_validated_by: downtimeReason.trim() ? (downtimeCheck?.validatedBy ?? null) : null,
-        reject_station: rejectReason.trim() ? primaryStation(rejectStations.map(s => ({ station: s.value, pct: s.pct }))) : null,
-        reject_stations: rejectReason.trim() && rejectStations.length ? rejectStations.map(s => ({ station: s.value, pct: s.pct })) : null,
-        reject_category: rejectReason.trim() ? (rejectCheck?.category ?? null) : null,
-        reject_problem_name: rejectReason.trim() ? (rejectCheck?.problemName ?? null) : null,
-        reject_validated_by: rejectReason.trim() ? (rejectCheck?.validatedBy ?? null) : null,
+        downtime_station: downtimeFilled ? stationValue(downtimeSel.station) : null,
+        downtime_stations: downtimeFilled && downtimeSel.station ? [{ station: stationValue(downtimeSel.station)!, pct: 100 }] : null,
+        downtime_category: downtimeFilled ? (downtimePreset?.code ?? null) : null,
+        downtime_problem_name: downtimeFilled ? (downtimeSel.option ?? downtimePreset?.label ?? null) : null,
+        downtime_validated_by: downtimeFilled ? 'preset' : null,
+        downtime_action_taken: downtimeFilled ? downtimeSel.action : null,
+        downtime_status: downtimeFilled ? statusValue(downtimeSel) : null,
+        reject_station: rejectFilled ? stationValue(rejectSel.station) : null,
+        reject_stations: rejectFilled && rejectSel.station ? [{ station: stationValue(rejectSel.station)!, pct: 100 }] : null,
+        reject_category: rejectFilled ? (rejectPreset?.code ?? null) : null,
+        reject_problem_name: rejectFilled ? (rejectSel.option ?? rejectPreset?.label ?? null) : null,
+        reject_validated_by: rejectFilled ? 'preset' : null,
+        reject_action_taken: rejectFilled ? rejectSel.action : null,
+        reject_status: rejectFilled ? statusValue(rejectSel) : null,
         status: 'submitted',
         order_id: ORDERS_ENABLED && activeOrderId ? activeOrderId : null,
         order_qty: ORDERS_ENABLED && activeOrderId ? orderQtyVal : null
@@ -834,7 +515,6 @@ export default function OperatorReport() {
       if (error) {
         const message = getSaveErrorMessage(error.message)
         setErrors([message])
-        reportValidationError(message)
         await loadReports()
         return
       }
@@ -856,12 +536,12 @@ export default function OperatorReport() {
           resultReason: downtimeFinalText || null,
           rejectReason: rejectFinalText || null,
           notes: notes || null,
-          downtimeStation: downtimeReason.trim() ? primaryStation(downtimeStations.map(s => ({ station: s.value, pct: s.pct }))) : null,
-          downtimeCategory: downtimeReason.trim() ? (downtimeCheck?.category ?? null) : null,
-          downtimeProblemName: downtimeReason.trim() ? (downtimeCheck?.problemName ?? null) : null,
-          rejectStation: rejectReason.trim() ? primaryStation(rejectStations.map(s => ({ station: s.value, pct: s.pct }))) : null,
-          rejectCategory: rejectReason.trim() ? (rejectCheck?.category ?? null) : null,
-          rejectProblemName: rejectReason.trim() ? (rejectCheck?.problemName ?? null) : null
+          downtimeStation: downtimeFilled ? stationValue(downtimeSel.station) : null,
+          downtimeCategory: downtimeFilled ? (downtimePreset?.code ?? null) : null,
+          downtimeProblemName: downtimeFilled ? (downtimeSel.option ?? downtimePreset?.label ?? null) : null,
+          rejectStation: rejectFilled ? stationValue(rejectSel.station) : null,
+          rejectCategory: rejectFilled ? (rejectPreset?.code ?? null) : null,
+          rejectProblemName: rejectFilled ? (rejectSel.option ?? rejectPreset?.label ?? null) : null
         }).catch(() => undefined)
       }
       void logAudit(
@@ -874,9 +554,7 @@ export default function OperatorReport() {
       setSaved(true); setTimeout(() => setSaved(false), 3000)
       setEditingReportId(null)
       setCounterGood(''); setCounterReject('')
-      setDowntimeReason(''); setRejectReason(''); setNotes(''); setOrderQty('')
-      setDowntimeStations([]); setRejectStations([])
-      resetIssueChecks()
+      setDowntimeSel(EMPTY_SELECTION); setRejectSel(EMPTY_SELECTION); setNotes(''); setOrderQty('')
       if (!editingReportId) {
         const nextReported = [...reportedHours, selectedHour]
         const nextOpenHour = shiftHours.find(h => !nextReported.includes(h))
@@ -1116,10 +794,7 @@ export default function OperatorReport() {
           </div>
 
           <div
-            className={cn(
-              'card',
-              belowTarget && !downtimeReason.trim() && 'border-red-500/50 bg-red-500/5'
-            )}
+            className={cn('card', belowTarget && !downtimeFilled && 'border-red-500/50 bg-red-500/5')}
             data-error-target="reason"
           >
             <div className="card-header">
@@ -1127,8 +802,8 @@ export default function OperatorReport() {
                 <div className={cn('card-title', belowTarget && 'text-red-300')}>Komentarz do wyniku</div>
                 <div className="card-sub">
                   {belowTarget
-                    ? `Wymagane, bo wynik jest ponizej progu wyjasnienia: ${incGood.toLocaleString('pl-PL')} / ${explanationTarget.toLocaleString('pl-PL')} szt`
-                    : 'Opcjonalnie, gdy wynik wymaga wyjasnienia'}
+                    ? `Wybierz przyczynę - wynik ponizej progu: ${incGood.toLocaleString('pl-PL')} / ${explanationTarget.toLocaleString('pl-PL')} szt`
+                    : 'Opcjonalnie - kliknij, jesli cos przeszkadzalo w pracy'}
                 </div>
               </div>
               {belowTarget && (
@@ -1137,41 +812,21 @@ export default function OperatorReport() {
                 </span>
               )}
             </div>
-            <textarea
-              value={downtimeReason}
-              onChange={e => setDowntimeReason(e.target.value)}
-              placeholder={belowTarget ? 'Np. brak materialu, regulacja, szkolenie, problem na stanowisku...' : 'Np. spokojna praca, drobne uwagi, nietypowa sytuacja...'}
-              rows={3}
-              className={cn(
-                'input text-sm font-normal resize-none',
-                belowTarget && !downtimeReason.trim() && 'border-red-500/60'
-              )}
+            <IssuePicker
+              kind="downtime"
+              presets={downtimePresets}
+              value={downtimeSel}
+              onChange={next => { setDowntimeSel(next); setErrors([]) }}
+              required={belowTarget || downtimeFilled}
+              minutesRequired={belowTarget}
+              maxMinutes={Math.max(1, Math.round(productionMinutes))}
+              previous={prevDowntimeSel && !prevDowntimeSel.code ? null : prevDowntimeSel}
+              previousLabel={prevDowntimeReport?.downtime_problem_name ?? undefined}
             />
-            {belowTarget && !downtimeReason.trim() && (
-              <div className="mt-2 text-xs font-semibold text-red-300">
-                Bez komentarza do wyniku ponizej progu raport nie zostanie zapisany.
-              </div>
-            )}
-            {downtimeNeedsCheck && (
-              <IssueStationAndCheck
-                reportType="downtime"
-                stations={downtimeStations}
-                onStationsChange={next => { setDowntimeStations(next); setErrors([]) }}
-                text={downtimeReason}
-                checking={downtimeChecking}
-                check={downtimeCheck}
-                isStale={downtimeCheckStale}
-                cause={downtimeCause}
-                onCauseChange={setDowntimeCause}
-              />
-            )}
           </div>
 
           <div
-            className={cn(
-              'card',
-              rejectAboveLimit && !rejectReason.trim() && 'border-red-500/50 bg-red-500/5'
-            )}
+            className={cn('card', rejectAboveLimit && !rejectFilled && 'border-red-500/50 bg-red-500/5')}
             data-error-target="reject"
           >
             <div className="card-header">
@@ -1179,8 +834,8 @@ export default function OperatorReport() {
                 <div className={cn('card-title', rejectAboveLimit && 'text-red-300')}>Komentarz do odrzutu</div>
                 <div className="card-sub">
                   {rejectAboveLimit
-                    ? `Wymagane, bo odrzut przekracza 5%: ${rejectPct}%`
-                    : 'Opcjonalnie, jezeli odrzut wymaga wyjasnienia'}
+                    ? `Wskaz stacje - odrzut przekracza 5%: ${rejectPct}%`
+                    : 'Opcjonalnie - gdy odrzut wymaga wyjasnienia'}
                 </div>
               </div>
               {rejectAboveLimit && (
@@ -1189,34 +844,17 @@ export default function OperatorReport() {
                 </span>
               )}
             </div>
-            <textarea
-              value={rejectReason}
-              onChange={e => setRejectReason(e.target.value)}
-              placeholder={rejectAboveLimit ? 'Np. uszkodzenie, regulacja, material, kontrola jakosci...' : 'Np. drobny odrzut, przyczyna znana...'}
-              rows={3}
-              className={cn(
-                'input text-sm font-normal resize-none',
-                rejectAboveLimit && !rejectReason.trim() && 'border-red-500/60'
-              )}
+            <IssuePicker
+              kind="reject"
+              presets={rejectPresets}
+              value={rejectSel}
+              onChange={next => { setRejectSel(next); setErrors([]) }}
+              required={rejectAboveLimit || rejectFilled}
+              previous={prevRejectSel && !prevRejectSel.station ? null : prevRejectSel}
+              previousLabel={prevRejectReport ? `st. ${prevRejectSel?.station ?? '?'}${prevRejectReport.reject_problem_name ? ' · ' + prevRejectReport.reject_problem_name : ''}` : undefined}
+              sameAs={sameAsDowntime}
+              sameAsLabel={sameAsPreset?.label}
             />
-            {rejectAboveLimit && !rejectReason.trim() && (
-              <div className="mt-2 text-xs font-semibold text-red-300">
-                Bez komentarza do odrzutu powyzej 5% raport nie zostanie zapisany.
-              </div>
-            )}
-            {rejectNeedsCheck && (
-              <IssueStationAndCheck
-                reportType="reject"
-                stations={rejectStations}
-                onStationsChange={next => { setRejectStations(next); setErrors([]) }}
-                text={rejectReason}
-                checking={rejectChecking}
-                check={rejectCheck}
-                isStale={rejectCheckStale}
-                cause={rejectCause}
-                onCauseChange={setRejectCause}
-              />
-            )}
           </div>
 
           {/* Live KPI */}
@@ -1267,7 +905,6 @@ export default function OperatorReport() {
 
           {errors.length > 0 && (
             <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4" data-error-target="errors">
-              <ValidationRobot errors={errors} />
               <div className="font-bold text-red-400 mb-2 text-sm">Popraw błędy:</div>
               {errors.map((e,i) => <div key={i} className="text-red-300 text-sm">• {e}</div>)}
             </div>
