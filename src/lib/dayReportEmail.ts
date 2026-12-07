@@ -207,7 +207,7 @@ ${runs.map(r => {
     return `<tr>
   <td ${TD('font-weight:bold')}>${escapeHtml(machineName(r.machineId))}</td>
   <td align="center" ${TD()}>${r.shift ?? '–'}</td>
-  <td ${TD('font-weight:bold')}>${christmas ? '🎁 ' : ''}${escapeHtml(r.assortment)}</td>
+  <td ${TD('font-weight:bold')}>${escapeHtml(r.assortment)}</td>
   <td align="center" ${TD('white-space:nowrap')}>${clock(r.start)}–${r.end ? clock(r.end) : 'trwa'}<br>${muted(r.minutes !== null ? mins(r.minutes) : 'w toku')}</td>
   <td align="right" ${TD('font-weight:bold')}>${pieces(r.good)}</td>
   <td align="right" ${TD(`color:${rejectColor(rp)}`)}>${pieces(r.reject)}<br>${muted(pct(rp))}</td>
