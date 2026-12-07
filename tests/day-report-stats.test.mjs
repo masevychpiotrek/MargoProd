@@ -79,3 +79,9 @@ test('okres świąteczny', () => {
   assert.equal(S.isChristmasSeason('2027-01-07'), false)
   assert.equal(S.isChristmasSeason('2026-11-30'), false)
 })
+
+test('weekend bez wymogu przyczyny', () => {
+  assert.equal(S.isWeekend('2026-12-05'), true)  // sobota
+  assert.equal(S.isWeekend('2026-12-06'), true)  // niedziela
+  assert.equal(S.isWeekend('2026-12-07'), false) // poniedziałek
+})

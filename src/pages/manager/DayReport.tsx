@@ -1,7 +1,7 @@
 import { getLastCompletedProductionDate } from '@/lib/completedProductionDate'
 import IsProDaySummary from '@/components/operator/IsProDaySummary'
 import { buildDayReportEmail, santaHatDataUrl, type DayNote, type MachineDayRow, type ShiftSummary } from '@/lib/dayReportEmail'
-import { issueEntries, assortmentRuns, changeoverStats, isChristmasSeason, type IssueEntry, type StatReport, type StatSegment, type StatChangeover } from '@/lib/dayReportStats'
+import { issueEntries, assortmentRuns, changeoverStats, isChristmasSeason, isWeekend, type IssueEntry, type StatReport, type StatSegment, type StatChangeover } from '@/lib/dayReportStats'
 import { PRESET_CATEGORY_LABELS, STATION_NAMES } from '@/lib/issuePresets'
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -235,7 +235,9 @@ async function loadAssortmentData(shifts: ShiftWithSummary[]): Promise<{ segment
     assortment: one(s.assortment)?.name ?? 'Asortyment', started_at: s.started_at, ended_at: s.ended_at,
     final_good: s.final_good, final_reject: s.final_reject
   }))
-  return { segments, changeovers: (chg.data ?? []) as StatChangeover[] }
+  type ChgRow = StatChangeover & { shift_id: string }
+  const changeovers = ((chg.data ?? []) as ChgRow[]).map(c => ({ ...c, shift_type: byId.get(c.shift_id)?.shift_type ?? null }))
+  return { segments, changeovers }
 }
 
 // ─── API Key Modal ────────────────────────────────────────────────────────────
@@ -296,7 +298,8 @@ interface ReportModalProps {
 type NoProductionGap = { machineId: string; machineName: string; shift: ShiftType }
 
 function ReportModal({ date, rows, reports, shiftTotals, shiftSummaries, onClose }: ReportModalProps) {
-  const gaps: NoProductionGap[] = rows.flatMap(row =>
+  // W weekend nie pytamy o przyczynę braku produkcji – raport obejmuje tylko pracujące zmiany.
+  const gaps: NoProductionGap[] = isWeekend(date) ? [] : rows.flatMap(row =>
     SHIFTS.filter(s => !row.shifts[s].good && !row.shifts[s].reports).map(s => ({
       machineId: row.machineId, machineName: row.machineName, shift: s
     }))
@@ -380,6 +383,7 @@ function ReportModal({ date, rows, reports, shiftTotals, shiftSummaries, onClose
         date, rows, reports: stats, shiftTotals, entries, labels, notes,
         runs: assortmentRuns(isPro.segments, stats),
         changeovers: changeoverStats(isPro.changeovers),
+        changeoverEvents: isPro.changeovers,
         aiRecommendationsHtml, christmas, hatSrc
       })
       setEmailHtml(html)

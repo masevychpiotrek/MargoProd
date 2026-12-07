@@ -210,7 +210,7 @@ export interface StatSegment {
   assortment: string; started_at: string; ended_at: string | null
   final_good: number | null; final_reject: number | null
 }
-export interface StatChangeover { machine_id: string; started_at: string; ended_at: string | null }
+export interface StatChangeover { machine_id: string; shift_type?: DayShift | null; started_at: string; ended_at: string | null }
 
 export interface AssortmentRun {
   machineId: string; shift: DayShift | null; assortment: string
@@ -260,4 +260,10 @@ export function changeoverStats(changeovers: StatChangeover[]): ChangeoverStat[]
 export function isChristmasSeason(date: string): boolean {
   const [, m, d] = date.split('-').map(Number)
   return (m === 12) || (m === 1 && d <= 6)
+}
+
+// Sobota / niedziela: pracuje jedna lub dwie zmiany, brak produkcji nie wymaga wyjaśnienia.
+export function isWeekend(date: string): boolean {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay()
+  return day === 0 || day === 6
 }

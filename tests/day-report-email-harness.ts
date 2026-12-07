@@ -31,7 +31,8 @@ const extra: Record<string, Record<number, object>> = {
     2: { downtime_reason: 'stara notatka: automat stał przez brak opakowań', downtime_min: 20 },
   }
 }
-const reports: StatReport[] = (['A3', 'A4'] as const).flatMap(m => hours.filter(h => !(m === 'A3' && h >= 0 && h < 6)).map(h => ({
+const saturday = new URLSearchParams(location.search).has('sat')
+const reports: StatReport[] = (['A3', 'A4'] as const).flatMap(m => hours.filter(h => !(m === 'A3' && h >= 0 && h < 6) && !(saturday && shiftOf(h) !== 'I') && !(saturday && m === 'A4')).map(h => ({
   machine_id: m, shift_type: shiftOf(h), hour_start: h, hour_block: block(h),
   good_count: 2300 - (h % 5) * 120, reject_count: 12, target: 2400, downtime_min: 0,
   segment_id: m === 'A4' ? (hours.indexOf(h) < 10 ? 'seg1' : 'seg2') : 'seg3',
@@ -52,12 +53,14 @@ const segments = [
   { id: 'seg2', machine_id: 'A4', shift_type: 'II' as const, assortment: 'KP 180 cm', started_at: '2026-12-07T15:40:00Z', ended_at: '2026-12-08T05:00:00Z', final_good: null, final_reject: null },
   { id: 'seg3', machine_id: 'A3', shift_type: 'I' as const, assortment: 'KP 150 cm', started_at: '2026-12-07T05:00:00Z', ended_at: '2026-12-07T23:00:00Z', final_good: null, final_reject: null },
 ]
+const chg = [{ machine_id: 'A4', shift_type: 'II' as const, started_at: '2026-12-07T15:00:00Z', ended_at: '2026-12-07T15:40:00Z' }]
 const html = buildDayReportEmail({
-  date: '2026-12-07', rows, reports, shiftTotals, labels,
+  date: saturday ? '2026-12-05' : '2026-12-07', rows, reports, shiftTotals, labels,
   entries: issueEntries(reports, labels),
   runs: assortmentRuns(segments, reports),
-  changeovers: changeoverStats([{ machine_id: 'A4', started_at: '2026-12-07T15:00:00Z', ended_at: '2026-12-07T15:40:00Z' }]),
-  notes: [{ shift: 'III', machineId: 'A3', hour: 'cała zmiana', text: 'Zmiana nieprodukcyjna – brak obsady' }],
+  changeovers: changeoverStats(chg),
+  changeoverEvents: chg,
+  notes: saturday ? [] : [{ shift: 'III', machineId: 'A3', hour: 'cała zmiana', text: 'Zmiana nieprodukcyjna – brak obsady' }],
   christmas: new URLSearchParams(location.search).get('xmas') !== '0',
   hatSrc: await santaHatDataUrl()
 })
