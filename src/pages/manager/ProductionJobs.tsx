@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import JobLabelPrint from '@/components/JobLabelPrint'
+import JobPrintHistory from '@/components/manager/JobPrintHistory'
 import NewMachineJob from '@/components/manager/NewMachineJob'
 import MachineLabelSettings from '@/components/admin/MachineLabelSettings'
 import { useLabelPrinting } from '@/hooks/useLabelPrinting'
@@ -758,6 +759,7 @@ export default function ManagerProductionJobs() {
                     <MachineLabelSettings key={selectedJob.machine_id} machineId={selectedJob.machine_id} machineName={one(selectedJob.machine)?.name ?? 'automat'} />
                   </div>
                 )}
+                {labelPrinting && <JobPrintHistory key={`h-${selectedJob.id}`} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', machineCode: one(selectedJob.machine)?.code, operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />}
                 {labelPrinting && <JobLabelPrint key={selectedJob.id} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', machineCode: one(selectedJob.machine)?.code, operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />}
 
                 <button onClick={handleCopy} className="btn-primary w-full py-3">

@@ -179,3 +179,48 @@ test('after a new container the operator confirms the print; labels from another
   await expect(confirm).toHaveCount(0)
   await expect(operator.getByRole('button', { name: 'Drukuj ponownie' })).toHaveCount(1)   // tylko etykieta z tej zmiany
 })
+
+test('manager sees the print history of an order and reprints a label from any shift as a copy', async ({ page }) => {
+  const containers: Record<string, unknown>[] = [
+    { id: 'c1', job_id: 'job-1', label_no: 1, production_day: 410, container_no: 22, series_number: '41022', batches: [],
+      created_at: '2026-12-02T20:00:00Z', reprint_count: 1, operator: { full_name: 'Fabian Szlendak' }, shift: { shift_type: 'III' } },
+    { id: 'c2', job_id: 'job-1', label_no: 2, production_day: 411, container_no: 1, series_number: '41101', batches: [],
+      created_at: '2026-12-03T06:10:00Z', reprint_count: 0, operator: { full_name: 'Jan Kowalski' }, shift: { shift_type: 'I' } }]
+  const reprints = [{ record_id: 'c1', created_at: '2026-12-02T21:00:00Z', user: { full_name: 'Fabian Szlendak' } }]
+  const calls: string[] = []
+  const logQueries: string[] = []
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' }
+  await page.route('http://127.0.0.1:4198/**', async route => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, body: '' })
+    const url = new URL(req.url())
+    if (url.pathname.endsWith('/rpc/production_job_container_reprinted')) {
+      const id = req.postDataJSON().p_container
+      calls.push(id)
+      const c = containers.find(x => x.id === id)!
+      c.reprint_count = (c.reprint_count as number) + 1
+      reprints.push({ record_id: id, created_at: '2026-12-03T09:00:00Z', user: { full_name: 'Anna Kierownik' } })
+      return route.fulfill({ headers, body: '{}' })
+    }
+    if (url.pathname.endsWith('/production_job_containers')) return route.fulfill({ headers, body: JSON.stringify(containers) })
+    if (url.pathname.endsWith('/audit_logs')) { logQueries.push(url.search); return route.fulfill({ headers, body: JSON.stringify(reprints) }) }
+    return route.fulfill({ headers, body: '[]' })
+  })
+  await page.addInitScript(() => { window.print = () => {} })
+  page.on('dialog', d => void d.accept())
+  await page.goto('/tests/jobs-by-manager.html?history')
+  const history = page.getByLabel('Historia wydruku etykiet')
+  await expect(history).toContainText('2 / 3 etykiet')
+  await expect(history).toContainText('zm. III · Fabian Szlendak')
+  await expect(history).toContainText('Kopie: 1')
+  await expect(history).toContainText('KOPIA 1: 02.12.2026, 22:00 · Fabian Szlendak')
+  expect(decodeURIComponent(logQueries[0])).toContain('new_values->>event=eq.label_reprint')
+  expect(decodeURIComponent(logQueries[0])).toContain('new_values->>job_id=eq.job-1')
+  // etykieta z wczorajszej zmiany III - kierownik może ją wydrukować ponownie
+  await expect(history.getByRole('button', { name: 'Drukuj ponownie' })).toHaveCount(2)
+  await history.getByRole('button', { name: 'Drukuj ponownie' }).last().click()
+  await expect(history).toContainText('Etykieta 41022 wysłana do drukarki jako KOPIA.')
+  expect(calls).toEqual(['c1'])
+  await expect(history).toContainText('KOPIA 2: 03.12.2026, 10:00 · Anna Kierownik')
+  await history.screenshot({ path: 'test-results/jobs-by-manager/print-history.png' })
+})

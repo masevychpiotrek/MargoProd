@@ -43,6 +43,11 @@ rozpoczęto zlecenie) — ta zmiana jest drukowana na etykiecie. Operator drukuj
 swojej bieżącej zmiany; etykiety z innych zmian — kierownik. Po nadaniu pojemnika operator odpowiada, czy etykieta
 wyszła; „Nie — drukuj jeszcze raz” drukuje ją ponownie bez „KOPIA” (pierwszej nie ma), wydruk jest liczony w bazie.
 
+Historia wydruku (migracja 093): każdy ponowny wydruk zapisuje w audit_logs kto i kiedy drukował
+(`new_values.event = 'label_reprint'`). Kierownik widzi w panelu *Zlecenia produkcyjne* → zlecenie → „Historia wydruku
+etykiet” wszystkie pojemniki (seria, etykieta, data, zmiana, operator), ich kopie (KOPIA 1, 2… — kto, kiedy) i może
+każdą etykietę wydrukować ponownie jako „KOPIA”.
+
 Zabezpieczenia przed duplikatami (baza, migracja 088):
 
 - seria jest unikalna w całej bazie (dwa automaty bez litery z tym samym dniem → błąd z prośbą o literę),

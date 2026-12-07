@@ -4,6 +4,7 @@ import { useAuthStore } from '../src/stores/authStore'
 import { useShiftStore } from '../src/stores/shiftStore'
 import NewMachineJob from '../src/components/manager/NewMachineJob'
 import OperatorProductionOrders from '../src/pages/operator/ProductionOrders'
+import JobPrintHistory from '../src/components/manager/JobPrintHistory'
 import type { Machine, Profile, ProductionJob, Shift } from '../src/types/database'
 import '../src/index.css'
 
@@ -19,8 +20,13 @@ function Manager() {
   return <NewMachineJob jobs={jobs} onCreated={job => setJobs(prev => [...prev.map(j => j.machine_id === job.machine_id && j.status === 'active' ? { ...j, status: 'confirmed' } : j), job])} />
 }
 
-createRoot(document.getElementById('root')!).render(
-  <div className="grid grid-cols-2 gap-6 p-4">
+const historyJob = { id: 'job-1', order_number: 'Z/04/12/26', assortment_name: 'IS PRO SAFETY 180 cm', label_count: 3, multiplier: 650,
+  calculated_qty: 1950, machine_id: 'a4', status: 'active', started_at: '2026-12-03T07:00:00Z', series_number: null, shift_type: 'I',
+  machineName: 'Automat 4', machineCode: 'A4', operatorName: 'Jan Kowalski' } as never
+
+createRoot(document.getElementById('root')!).render(location.search.includes('history')
+  ? <section aria-label="kierownik" className="p-4"><JobPrintHistory jobId="job-1" job={historyJob} components={[]} /></section>
+  : <div className="grid grid-cols-2 gap-6 p-4">
     <section aria-label="kierownik"><Manager /></section>
     <section aria-label="operator"><OperatorProductionOrders /></section>
   </div>

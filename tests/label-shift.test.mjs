@@ -25,7 +25,7 @@ async function setup() {
       is_dren boolean, batch_number text, sort_order int);
     CREATE FUNCTION production_job_set_numbers() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
     CREATE TRIGGER trg_production_job_set_numbers BEFORE INSERT ON production_jobs FOR EACH ROW EXECUTE FUNCTION production_job_set_numbers();`)
-  for (const m of ['085_production_job_assembly_series.sql', '086_production_job_containers.sql', '088_machine_label_settings.sql', '091_production_label_auto_day.sql', '092_production_label_shift.sql']) {
+  for (const m of ['085_production_job_assembly_series.sql', '086_production_job_containers.sql', '088_machine_label_settings.sql', '091_production_label_auto_day.sql', '092_production_label_shift.sql', '093_production_label_reprint_history.sql']) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${m}`, import.meta.url), 'utf8'))
   }
   // Zegar testu (czas polski) zamiast now().
@@ -97,5 +97,26 @@ test('migration 092 moves existing containers to the shift they were made on and
     await db.query(`UPDATE production_job_containers SET shift_id = $1`, [first])   // stary błąd: zmiana zlecenia
     await db.exec(await readFile(new URL('../supabase/migrations/092_production_label_shift.sql', import.meta.url), 'utf8'))
     assert.equal((await db.query(`SELECT shift_id FROM production_job_containers`)).rows[0].shift_id, second)
+  } finally { await db.close() }
+})
+
+test('every reprint is logged with who printed it (migration 093)', async () => {
+  const db = await setup()
+  try {
+    await shift(db, 'I', '2026-12-03 06:00')
+    await at(db, '2026-12-03 08:00')
+    await configure(db, A3, 410)
+    const j = await job(db, A3)
+    await start(db, j.id, 410)
+    assert.equal(await reprint(db, '41001'), 1)
+    assert.equal(await reprint(db, '41001'), 2)
+    const logs = (await db.query(`SELECT user_id, new_values FROM audit_logs WHERE new_values->>'event' = 'label_reprint' ORDER BY new_values->>'reprint_count'`)).rows
+    assert.equal(logs.length, 2)
+    assert.equal(logs[0].user_id, actor)
+    assert.deepEqual([logs[0].new_values.series_number, logs[0].new_values.job_id, logs[1].new_values.reprint_count], ['41001', j.id, 2])
+    await db.exec(`UPDATE profiles SET role='operator'`)
+    await db.exec(`UPDATE shifts SET started_at = now() + interval '1 day'`)   // etykieta z innej zmiany
+    await assert.rejects(reprint(db, '41001'), /tylko kierownik/)
+    assert.equal((await db.query(`SELECT count(*)::int n FROM audit_logs WHERE new_values->>'event' = 'label_reprint'`)).rows[0].n, 2)
   } finally { await db.close() }
 })
