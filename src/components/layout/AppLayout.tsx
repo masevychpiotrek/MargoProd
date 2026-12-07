@@ -75,6 +75,7 @@ const NAV_MANAGER = [
   { to: '/manager/changes',   label: 'Zmiany i problemy', icon: Icons.failure },
   { to: '/syringe/supervisor',   label: '── Strzykawki SA',  icon: Icons.machines },
   { to: '/syringe/reports',      label: '── Raport SA',      icon: Icons.report },
+  { to: '/syringe/monthly',      label: '── Realizacja mies. SA', icon: Icons.plan },
   { to: '/syringe/history',      label: '── Historia SA',    icon: Icons.history },
   { to: '/admin/syringe',        label: '── Strzykawki konfig.', icon: Icons.targets },
   { to: '/tpm/manager',          label: '── TPM/PM nadzór',  icon: Icons.machines },
