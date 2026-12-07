@@ -287,63 +287,70 @@ ${runs.map(r => {
     }).join('')}</tr>`
   }).join('')}</tbody></table>` : ''
 
-  // ─── Przebieg zmian ────────────────────────────────────────────────────────
-  const statusChip = (e: IssueEntry) => e.resolved === true
-    ? `<span style="color:${K.green};font-weight:bold;${F}">✔ rozwiązane</span>`
-    : e.resolved === false ? `<span style="color:${K.red};font-weight:bold;${F}">⚠ nadal występuje</span>` : muted('–')
-  const entryRow = (e: IssueEntry) => {
-    const other = !e.structured || e.area === 'Inne / opis operatora'
-    const what = other
-      ? escapeHtml(e.note || e.text || e.area)
-      : `<strong>${escapeHtml(e.area)}</strong>${e.symptom ? ` – ${escapeHtml(e.symptom)}` : ''}${e.note ? `<br>${muted(`<em>${escapeHtml(e.note)}</em>`)}` : ''}`
-    return `<tr>
-  <td ${TD('white-space:nowrap;font-size:11px;font-weight:bold')}>${escapeHtml(e.hour)}</td>
-  <td ${TD(`white-space:nowrap;font-size:11px;font-weight:bold;color:${e.kind === 'downtime' ? K.amber : K.red}`)}>${e.kind === 'downtime' ? 'Postój' : 'Odrzut'}</td>
-  <td ${TD('font-size:12px')}>${what}</td>
-  <td ${TD('white-space:nowrap;font-size:11px')}>${stationLabel(e.station)}</td>
-  <td align="right" ${TD('white-space:nowrap;font-size:11px')}>${e.kind === 'downtime' ? (e.minutes ? `${e.minutes} min` : '–') : `${pieces(e.pieces)} szt.`}</td>
-  <td ${TD('font-size:11px')}>${e.action ? escapeHtml(e.action) : muted('–')}</td>
-  <td ${TD('white-space:nowrap;font-size:11px')}>${statusChip(e)}</td>
-</tr>`
+  // ─── Przebieg zmian (zwięźle: jedna tabela na zmianę, powtórki zgrupowane) ─
+  type Group = { kind: IssueEntry['kind']; what: string; station: number | null; hours: string[]; minutes: number; pieces: number; actions: string[]; resolved: boolean | null; notes: string[] }
+  const groupEntries = (list: IssueEntry[]): Group[] => {
+    const map = new Map<string, Group>()
+    list.forEach(e => {
+      const other = !e.structured || e.area === 'Inne / opis operatora'
+      const what = other
+        ? escapeHtml(e.note || e.text || e.area)
+        : `<strong>${escapeHtml(e.area.replace(/\s*\(st\.[^)]*\)\s*$/, ''))}</strong>${e.symptom ? ` – ${escapeHtml(e.symptom.toLowerCase())}` : ''}`
+      const key = other ? `${e.kind}|${e.hour}|${what}` : `${e.kind}|${e.area}|${e.symptom ?? ''}|${e.station ?? ''}`
+      const g = map.get(key) ?? { kind: e.kind, what, station: e.station, hours: [], minutes: 0, pieces: 0, actions: [], resolved: null, notes: [] }
+      g.hours.push(e.hour.slice(0, 5)); g.minutes += e.minutes; g.pieces += e.pieces
+      if (e.action && !g.actions.includes(e.action)) g.actions.push(e.action)
+      if (e.resolved !== null) g.resolved = e.resolved
+      if (!other && e.note && !g.notes.includes(e.note)) g.notes.push(e.note)
+      map.set(key, g)
+    })
+    return Array.from(map.values())
+  }
+  const groupLine = (g: Group) => {
+    const parts = [
+      `<span style="color:${g.kind === 'downtime' ? K.amber : K.red};font-weight:bold">${g.kind === 'downtime' ? '⏸' : '✖'}</span> ${g.what}`,
+      g.station ? `st. ${g.station}` : '',
+      g.kind === 'downtime' ? (g.minutes ? `<strong>${g.minutes} min</strong>` : '') : `<strong>${pieces(g.pieces)} szt.</strong>`,
+      g.actions.length ? escapeHtml(g.actions.join(', ').toLowerCase()) : '',
+      g.resolved === true ? `<span style="color:${K.green};font-weight:bold">✔</span>` : g.resolved === false ? `<span style="color:${K.red};font-weight:bold">⚠ nadal</span>` : ''
+    ].filter(Boolean)
+    const when = g.hours.length > 1 ? `${g.hours.length}× (${g.hours.join(', ')})` : g.hours[0]
+    return `<div style="margin:0 0 3px;font-size:12px;line-height:1.5;color:${K.navy};${F}"><span style="color:${K.gray3};font-size:11px">${when}</span> &nbsp;${parts.join(' · ')}${g.notes.length ? ` <em style="color:${K.gray3}">– ${escapeHtml(g.notes.join('; '))}</em>` : ''}</div>`
   }
   const shiftsHtml = SHIFTS.map(shift => {
     const st = shiftTotals[shift]
     const tint = SHIFT_TINTS[shift]
     const rp = st.good + st.reject > 0 ? st.reject / (st.good + st.reject) * 100 : 0
     const shiftDowntime = entries.filter(e => e.shift === shift && e.kind === 'downtime').reduce((n, e) => n + e.minutes, 0)
-    const blocks = rows.map((row, i) => {
+    const idle: string[] = []
+    const machineRows = rows.map((row, i) => {
       const s = row.shifts[shift]
       const own = entries.filter(e => e.shift === shift && e.machineId === row.machineId)
         .sort((a, b) => compareProductionHours(a.hourStart, b.hourStart) || (a.kind === 'downtime' ? -1 : 1))
       const ownNotes = notes.filter(n => n.shift === shift && n.machineId === row.machineId)
-      if (!s.reports && !s.good && !own.length && !ownNotes.length) {
-        return `<p style="margin:0 0 8px;font-size:12px;color:${K.gray3};${F}"><strong style="color:${K.navy}">${escapeHtml(row.machineName)}</strong> – brak wpisów (zmiana nieprodukcyjna).</p>`
-      }
+      if (!s.reports && !s.good && !own.length && !ownNotes.length) { idle.push(row.machineName); return '' }
       const t = MACHINE_TINTS[i % MACHINE_TINTS.length]
       const mrp = s.good + s.reject > 0 ? s.reject / (s.good + s.reject) * 100 : 0
-      const dt = own.filter(e => e.kind === 'downtime').reduce((n, e) => n + e.minutes, 0)
-      const opening = !own.length
-        ? `<p style="margin:8px 0 0;font-size:12px;color:${K.green};font-weight:bold;${F}">✔ Praca bez zgłoszonych zakłóceń.</p>`
-        : `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin-top:8px;${F}">
-<thead><tr><th align="left" ${TH()}>Godz.</th><th align="left" ${TH()}>Rodzaj</th><th align="left" ${TH()}>Obszar – objaw</th><th align="left" ${TH()}>Stacja</th><th align="right" ${TH()}>Strata</th><th align="left" ${TH()}>Co zrobiono</th><th align="left" ${TH()}>Status</th></tr></thead>
-<tbody>${own.map(entryRow).join('')}</tbody></table>`
-      const notesHtml = ownNotes.length
-        ? `<p style="margin:8px 0 2px;font-size:10px;font-weight:bold;color:${t.ac};text-transform:uppercase;letter-spacing:.5px;${F}">Uwagi</p>`
-          + ownNotes.map(n => `<p style="margin:0 0 3px;font-size:12px;color:${K.navy};line-height:1.6;${F}"><strong>${escapeHtml(n.hour)}:</strong> ${escapeHtml(n.text)}</p>`).join('')
-        : ''
-      return `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:10px"><tr>
-<td style="background:${t.bg};border:1px solid ${t.br};border-left:4px solid ${t.ac};padding:10px 14px;${F}">
-  <p style="margin:0;font-size:13px;font-weight:bold;color:${t.ac};text-transform:uppercase;letter-spacing:.3px;${F}">${escapeHtml(row.machineName)}</p>
-  <p style="margin:3px 0 0;font-size:12px;color:${K.navy};${F}">Produkcja <strong>${pieces(s.good)} szt.</strong> &bull; odrzut <strong style="color:${rejectColor(mrp)}">${pieces(s.reject)} szt. (${pct(mrp)})</strong> &bull; zgłoszony postój <strong>${mins(dt)}</strong> &bull; ${s.reports} wpisów</p>
-  ${opening}${notesHtml}
-</td></tr></table>`
+      const lines = own.length
+        ? groupEntries(own).map(groupLine).join('')
+        : `<div style="font-size:12px;color:${K.green};font-weight:bold;${F}">✔ bez zakłóceń</div>`
+      const noteLines = ownNotes.map(n => `<div style="margin:2px 0 0;font-size:11px;color:${K.gray3};${F}">💬 ${escapeHtml(n.text)}</div>`).join('')
+      return `<tr>
+  <td width="24%" style="background:${t.bg};border:1px solid ${K.gray2};border-left:4px solid ${t.ac};padding:7px 10px;vertical-align:top;${F}">
+    <div style="font-size:12px;font-weight:bold;color:${t.ac};${F}">${escapeHtml(row.machineName)}</div>
+    <div style="font-size:11px;color:${K.navy};${F}">${pieces(s.good)} szt.</div>
+    <div style="font-size:11px;color:${rejectColor(mrp)};${F}">odrz. ${pct(mrp)}</div>
+  </td>
+  <td style="background:${K.white};border:1px solid ${K.gray2};padding:7px 10px;vertical-align:top;${F}">${lines}${noteLines}</td>
+</tr>`
     }).join('')
-    return `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 8px"><tr>
-<td style="background:${tint.bg};border:1px solid ${tint.ac};border-left:5px solid ${tint.ac};padding:9px 16px;${F}">
-  <span style="font-size:13px;font-weight:bold;color:${tint.tx};text-transform:uppercase;letter-spacing:.4px;${F}">Zmiana ${shift}</span>
-  <span style="font-size:12px;color:${tint.tx};${F}">&nbsp;&nbsp;·&nbsp;&nbsp;${pieces(st.good)} szt. &bull; odrzut ${pct(rp)} &bull; postój ${mins(shiftDowntime)}</span>
-</td></tr></table>${blocks}`
+    return `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0 0;border-collapse:collapse"><tr>
+<td colspan="2" style="background:${tint.bg};border:1px solid ${tint.ac};border-left:5px solid ${tint.ac};padding:7px 12px;${F}">
+  <span style="font-size:12px;font-weight:bold;color:${tint.tx};text-transform:uppercase;letter-spacing:.4px;${F}">Zmiana ${shift}</span>
+  <span style="font-size:11px;color:${tint.tx};${F}">&nbsp;·&nbsp; ${pieces(st.good)} szt. &bull; odrzut ${pct(rp)} &bull; postój ${mins(shiftDowntime)}${idle.length ? ` &bull; bez wpisów: ${escapeHtml(idle.join(', '))}` : ''}</span>
+</td></tr>${machineRows}</table>`
   }).join('')
+  const shiftsLegend = `<p style="margin:0 0 4px;color:${K.gray3};font-size:11px;${F}">⏸ postój &nbsp;·&nbsp; ✖ odrzut &nbsp;·&nbsp; ✔ rozwiązane &nbsp;·&nbsp; ⚠ nadal występuje. Powtórki tego samego problemu są zebrane w jednej linii.</p>`
 
   // ─── Do przekazania ────────────────────────────────────────────────────────
   const handover: string[] = [
@@ -404,7 +411,8 @@ ${runs.map(r => {
     rejectHtml,
     repeatedHtml,
     hourlyHtml,
-    section('Przebieg zmian', 'Każde zgłoszenie z raportów godzinowych: obszar, objaw, stacja, strata, działanie i status.'),
+    section('Przebieg zmian'),
+    shiftsLegend,
     shiftsHtml,
     handoverHtml,
   ].join('\n').split(SEC).reduce((acc, part, i) => i ? `${acc}${i}${part}` : part, '')
