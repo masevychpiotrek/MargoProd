@@ -7,6 +7,7 @@ import OperatorProductionOrders from '../src/pages/operator/ProductionOrders'
 import JobPrintHistory from '../src/components/manager/JobPrintHistory'
 import ProductionBoard from '../src/components/manager/ProductionBoard'
 import ManagerProductionJobs from '../src/pages/manager/ProductionJobs'
+import Traceability from '../src/pages/manager/Traceability'
 import { supabase } from '../src/lib/supabase'
 import type { Machine, Profile, ProductionJob, Shift } from '../src/types/database'
 import '../src/index.css'
@@ -39,7 +40,9 @@ const historyJob = { id: 'job-1', order_number: 'Z/04/12/26', assortment_name: '
   calculated_qty: 1950, machine_id: 'a4', status: 'active', started_at: '2026-12-03T07:00:00Z', series_number: null, shift_type: 'I',
   machineName: 'Automat 4', machineCode: 'A4', operatorName: 'Jan Kowalski' } as never
 
-createRoot(document.getElementById('root')!).render(location.search.includes('page')
+createRoot(document.getElementById('root')!).render(location.search.includes('trace')
+  ? <section aria-label="kierownik" className="p-4"><Traceability /></section>
+  : location.search.includes('page')
   ? <section aria-label="kierownik" className="p-4"><ManagerProductionJobs /></section>
   : location.search.includes('history')
   ? <section aria-label="kierownik" className="p-4"><JobPrintHistory jobId="job-1" job={historyJob} components={[]} /></section>

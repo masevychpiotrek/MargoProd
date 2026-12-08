@@ -65,6 +65,17 @@ async function fetchJobs() {
   }
 }
 
+/** Zakresy serii pojemników w zleceniach (migracja 095), np. „41101-41122, 41201-41288”. Brak funkcji = pusto. */
+async function fetchSeriesRanges(jobIds: string[]): Promise<Record<string, { ranges: string; containers: number }>> {
+  const out: Record<string, { ranges: string; containers: number }> = {}
+  for (let start = 0; start < jobIds.length; start += 500) {
+    const { data, error } = await supabase.rpc('production_job_series_ranges', { p_jobs: jobIds.slice(start, start + 500) })
+    if (error) return out
+    for (const row of (data ?? []) as { job_id: string; ranges: string; containers: number }[]) out[row.job_id] = { ranges: row.ranges, containers: row.containers }
+  }
+  return out
+}
+
 async function fetchComponents(jobId: string) {
   return fetchComponentsForJobs([jobId])
 }
@@ -132,6 +143,9 @@ export default function ManagerProductionJobs() {
   // Pasek realizacji trwających zleceń (z panelu „Na produkcji teraz”) i odświeżenie kolejki po zmianach.
   const [progress, setProgress] = useState<Record<string, number>>({})
   const [boardKey, setBoardKey] = useState(0)
+  const [seriesRanges, setSeriesRanges] = useState<Record<string, { ranges: string; containers: number }>>({})
+  const [rangesCopied, setRangesCopied] = useState(false)
+  const seriesOf = (job: JobRow) => seriesRanges[job.id]?.ranges || job.series_number || '—'
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
   const [correction, setCorrection] = useState<{ order: string; assortment: string; labels: string; reason: string } | null>(null)
@@ -161,7 +175,9 @@ export default function ManagerProductionJobs() {
     setLoading(true)
     setLoadError('')
     try {
-      setJobs(await fetchJobs())
+      const list = await fetchJobs()
+      setJobs(list)
+      void fetchSeriesRanges(list.map(j => j.id)).then(setSeriesRanges)
     } catch {
       setLoadError('Nie udało się pobrać zleceń. Spróbuj ponownie.')
     } finally {
@@ -234,6 +250,7 @@ export default function ManagerProductionJobs() {
     if (!q) return true
     return j.order_number.toLowerCase().includes(q) ||
       (j.series_number ?? '').toLowerCase().includes(q) ||
+      (seriesRanges[j.id]?.ranges ?? '').toLowerCase().includes(q) ||
       j.assortment_name.toLowerCase().includes(q) ||
       (one(j.machine)?.name ?? '').toLowerCase().includes(q)
   }).sort(compareProductionJobs)
@@ -390,7 +407,7 @@ export default function ManagerProductionJobs() {
           job.assortment_name,
           job.calculated_qty.toLocaleString('pl-PL'),
           job.order_number,
-          job.series_number ?? '—',
+          seriesOf(job),
           one(job.operator)?.full_name ?? '—',
           job.status === 'confirmed' ? 'Zatwierdzone' : 'W trakcie'
         ]
@@ -452,7 +469,7 @@ export default function ManagerProductionJobs() {
           const col = firstDataCol + ci
           const metaValues = [
             job.order_number,
-            job.series_number ?? '—',
+            seriesOf(job),
             one(job.machine)?.name ?? '—',
             job.shift_type ?? '—',
             one(job.operator)?.full_name ?? '—',
@@ -641,7 +658,7 @@ export default function ManagerProductionJobs() {
                 <tr key={job.id} onClick={() => openDetail(job)}
                   className="border-b border-navy-800 hover:bg-navy-800/50 cursor-pointer">
                   <td className="py-2.5 px-4 font-mono text-white">{job.order_number}</td>
-                  <td className="py-2.5 px-4 font-mono text-navy-300">{job.series_number ?? '—'}</td>
+                  <td className="py-2.5 px-4 font-mono text-navy-300 text-xs max-w-[220px]">{seriesOf(job)}</td>
                   <td className="py-2.5 px-4"><span className="status-info text-xs">{one(job.machine)?.name ?? '—'}</span></td>
                   <td className="py-2.5 px-4 font-bold text-white">{job.shift_type}</td>
                   <td className="py-2.5 px-4 text-navy-200">{one(job.operator)?.full_name ?? '—'}</td>
@@ -678,7 +695,7 @@ export default function ManagerProductionJobs() {
             <div className="flex items-start justify-between mb-4">
               <div>
                 <h2 className="text-xl font-bold text-white">{selectedJob.order_number}</h2>
-                <p className="text-navy-400 text-sm">{selectedJob.series_number}</p>
+                <p className="text-navy-400 text-sm font-mono">{seriesOf(selectedJob)}</p>
               </div>
               <button onClick={() => { detailRequest.current++; setSelectedJob(null) }} disabled={correcting} aria-label="Zamknij zlecenie" className="text-navy-400 hover:text-white text-xl leading-none">✕</button>
             </div>
@@ -712,6 +729,17 @@ export default function ManagerProductionJobs() {
                 <div className="space-y-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-navy-400">Dane zlecenia</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+                  {seriesRanges[selectedJob.id] && (
+                    <div className="col-span-2 sm:col-span-3 rounded-xl border border-brand/30 bg-brand/5 p-3" aria-label="Serie wyrobu w zleceniu">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="text-navy-400 text-xs">Serie wyrobu (pojemniki) — {seriesRanges[selectedJob.id].containers} szt. etykiet</div>
+                        <button className="btn-secondary text-xs px-2 py-1" onClick={() => {
+                          void navigator.clipboard.writeText(seriesRanges[selectedJob.id].ranges).then(() => { setRangesCopied(true); setTimeout(() => setRangesCopied(false), 2000) })
+                        }}>{rangesCopied ? 'Skopiowano ✓' : 'Kopiuj'}</button>
+                      </div>
+                      <div className="font-mono text-white font-bold mt-1 break-words">{seriesRanges[selectedJob.id].ranges}</div>
+                    </div>
+                  )}
                   <div><div className="text-navy-500 text-xs">Automat</div><div className="text-white">{one(selectedJob.machine)?.name ?? '—'}</div></div>
                   <div><div className="text-navy-500 text-xs">Zmiana</div><div className="text-white">{selectedJob.shift_type}</div></div>
                   <div><div className="text-navy-500 text-xs">Operator</div><div className="text-white">{one(selectedJob.operator)?.full_name ?? '—'}</div></div>

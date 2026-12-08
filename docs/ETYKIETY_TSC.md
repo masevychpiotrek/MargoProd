@@ -43,6 +43,13 @@ rozpoczęto zlecenie) — ta zmiana jest drukowana na etykiecie. Operator drukuj
 swojej bieżącej zmiany; etykiety z innych zmian — kierownik. Po nadaniu pojemnika operator odpowiada, czy etykieta
 wyszła; „Nie — drukuj jeszcze raz” drukuje ją ponownie bez „KOPIA” (pierwszej nie ma), wydruk jest liczony w bazie.
 
+Zakresy serii i odtworzenie produkcji (migracja 095): kolumna „Seria” w *Zleceniach produkcyjnych* i okno zlecenia
+pokazują serie pojemników zlecenia jako zakresy, np. `41101-41122, 41201-41288` (kolejne pojemniki dnia łączone;
+przerwa albo nowy dzień = nowy zakres) — funkcja `production_job_series_ranges(uuid[])`. Strona *Odtworzenie produkcji*
+(`/manager/traceability`): seria wyrobu albo zeskanowany kod QR etykiety → zlecenie i serie półfabrykatów pojemnika
+(stan ze startu pojemnika + wymiany do startu następnego pojemnika / zatwierdzenia zlecenia); numer zlecenia → zakresy
+serii i wszystkie pojemniki; seria półfabrykatu → zlecenia i pojemniki, do których weszła (np. przy reklamacji).
+
 Kolejka zleceń i realizacja (migracja 094): panel kierownika *Zlecenia produkcyjne* ma na górze „Na produkcji teraz”
 — każdy automat z trwającym zleceniem i kolorowym paskiem realizacji (nadane pojemniki / liczba etykiet, zostało etykiet
 i sztuk; tylko automaty z włączonymi etykietami) oraz kolejką kolejnych zleceń. Kierownik dodaje zlecenie przyciskiem

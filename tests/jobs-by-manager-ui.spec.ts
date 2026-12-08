@@ -348,3 +348,68 @@ test('order window: progress and labels on top, order data below, batch change h
   await expect(modal.getByText('B-100', { exact: true })).toBeVisible()
   await modal.locator('> div').screenshot({ path: 'test-results/jobs-by-manager/order-window.png' })
 })
+
+test('production traceability: a series shows its components, an order its series ranges, a component batch the products it went into', async ({ page }) => {
+  const job = { id: 'job-1', order_number: 'Z/45/11/26', assortment_name: 'IS PRO SAFETY 180 cm', label_count: 30, multiplier: 650, calculated_qty: 19500,
+    status: 'confirmed', started_at: '2026-12-03T05:00:00Z', confirmed_at: '2026-12-04T12:00:00Z', shift_type: 'I',
+    machine: { name: 'Automat 4', code: 'A4' }, operator: { full_name: 'Jan Kowalski' } }
+  const snap = (igla: string) => [{ component_label: 'Igła biorcza', is_dren: false, batch_number: igla, sort_order: 1 },
+    { component_label: 'Stacja 1 — lewa', is_dren: true, batch_number: 'D-7', sort_order: 2 }]
+  const containers = [
+    ...Array.from({ length: 3 }, (_, i) => ({ id: `a${i}`, job_id: 'job-1', label_no: i + 1, production_day: 411, container_no: i + 1, series_number: `4110${i + 1}`,
+      created_at: `2026-12-03T0${6 + i}:00:00Z`, batches: snap('I-1'), reprint_count: 0, operator: { full_name: 'Jan Kowalski' }, shift: { shift_type: 'I' } })),
+    ...Array.from({ length: 2 }, (_, i) => ({ id: `b${i}`, job_id: 'job-1', label_no: i + 4, production_day: 412, container_no: i + 1, series_number: `4120${i + 1}`,
+      created_at: `2026-12-04T0${6 + i}:00:00Z`, batches: snap('I-2'), reprint_count: i, operator: { full_name: 'Anna Nowak' }, shift: { shift_type: 'I' } }))]
+  const components = [{ id: 'k1', component_label: 'Igła biorcza', is_dren: false, batch_number: 'I-2', sort_order: 1 },
+    { id: 'k2', component_label: 'Stacja 1 — lewa', is_dren: true, batch_number: 'D-7', sort_order: 2 }]
+  // wymiana igły I-1 → I-2 w trakcie pojemnika 41103
+  const history = [{ component_id: 'k1', previous_batch_number: 'I-1', new_batch_number: 'I-2', changed_at: '2026-12-03T08:30:00Z', changed_by_profile: { full_name: 'Jan Kowalski' } }]
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' }
+  await page.route('http://127.0.0.1:4198/**', async route => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, body: '' })
+    const url = new URL(req.url())
+    const path = url.pathname
+    const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object')
+    const json = (rows: unknown[]) => route.fulfill({ headers, body: JSON.stringify(single ? rows[0] ?? null : rows) })
+    const p = Object.fromEntries(url.searchParams)
+    if (path.endsWith('/production_job_containers')) {
+      if (p.or) { const bare = /series_number\.eq\.(\w+)/.exec(p.or)![1]; return json(containers.filter(c => c.series_number === bare)) }
+      return json(containers)
+    }
+    if (path.endsWith('/production_jobs')) return json(p.order_number && p.order_number !== 'eq.Z/45/11/26' ? [] : [job])
+    if (path.endsWith('/production_job_components')) return json(p.batch_number ? (p.batch_number.toLowerCase() === 'ilike.i-2' ? [{ job_id: 'job-1' }] : []) : components)
+    if (path.endsWith('/production_job_component_history')) return json(p.or ? (p.or.includes("\"I-2\"") ? [{ job_id: 'job-1' }] : []) : history)
+    return json([])
+  })
+  await page.goto('/tests/jobs-by-manager.html?trace')
+  const box = page.getByLabel('Szukaj w produkcji')
+
+  // 1. seria wyrobu z kodu QR etykiety → z czego powstał
+  await box.fill('ZLEC:Z/45/11/26;SERIA:B-41103;Igla:I-1')
+  await page.getByRole('button', { name: 'Szukaj' }).click()
+  const hit = page.getByLabel('Wynik wyszukiwania')
+  await expect(hit).toContainText('Z/45/11/26')
+  const c3 = hit.getByLabel('Pojemnik 41103')
+  await expect(c3).toContainText('Igła biorcza')
+  await expect(c3).toContainText('I-1 → I-2 · Jan Kowalski')   // wymiana w trakcie pojemnika
+  await expect(c3).toContainText('D-7')
+  await page.screenshot({ path: 'test-results/jobs-by-manager/trace-series.png', fullPage: true })
+
+  // 2. zlecenie → zakresy serii
+  await box.fill('45/11/26')
+  await page.getByRole('button', { name: 'Szukaj' }).click()
+  await expect(page.getByLabel('Wynik wyszukiwania')).toContainText('41101-41103, 41201-41202')
+  await expect(page.getByLabel('Wynik wyszukiwania')).toContainText('Serie wyrobu (5 / 30 etykiet)')
+
+  // 3. seria półfabrykatu → do których wyrobów weszła
+  await box.fill('I-2')
+  await page.getByRole('button', { name: 'Szukaj' }).click()
+  await expect(page.getByLabel('Wynik wyszukiwania')).toContainText('Wyroby (pojemniki) z tą serią — 3')
+  await expect(page.getByLabel('Wynik wyszukiwania')).toContainText('41103, 41201-41202')
+  await page.screenshot({ path: 'test-results/jobs-by-manager/trace-batch.png', fullPage: true })
+
+  await box.fill('X-999')
+  await page.getByRole('button', { name: 'Szukaj' }).click()
+  await expect(page.getByText('nie występuje w żadnym zleceniu')).toBeVisible()
+})

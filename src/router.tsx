@@ -23,6 +23,7 @@ const ManagerPeriodReport = lazy(() => import('@/pages/manager/PeriodReport'))
 const ManagerExport      = lazy(() => import('@/pages/manager/Export'))
 const ManagerIssuePresets = lazy(() => import('@/pages/manager/IssuePresets'))
 const ManagerProductionJobs = lazy(() => import('@/pages/manager/ProductionJobs'))
+const ManagerTraceability = lazy(() => import('@/pages/manager/Traceability'))
 const ManagerShiftStatPhotos = lazy(() => import('@/pages/manager/ShiftStatPhotos'))
 const OperatorQualityComplaint = lazy(() => import('@/pages/operator/QualityComplaint'))
 const ManagerQualityComplaints = lazy(() => import('@/pages/manager/QualityComplaints'))
@@ -256,6 +257,10 @@ const router = createBrowserRouter([
       {
         path: 'manager/production-jobs',
         element: <RequireAuth roles={['manager', 'admin', 'viewer']}><Wrap><ManagerProductionJobs /></Wrap></RequireAuth>
+      },
+      {
+        path: 'manager/traceability',
+        element: <RequireAuth roles={['manager', 'admin', 'viewer']}><Wrap><ManagerTraceability /></Wrap></RequireAuth>
       },
       {
         path: 'manager/shift-stat-photos',
