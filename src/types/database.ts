@@ -805,6 +805,18 @@ export interface ProductionJobContainer {
   shift?: { shift_type: string } | { shift_type: string }[] | null
 }
 
+/** Zlecenie zaplanowane w kolejce automatu (migracja 094). */
+export interface ProductionJobQueueItem {
+  id: string
+  machine_id: string
+  order_number: string
+  assortment_name: string
+  label_count: number
+  position: number
+  created_by: string | null
+  created_at: string
+}
+
 /** Etykiety TSC włączone na konkretnym automacie (migracja 088). */
 export interface MachineLabelSettings {
   machine_id: string

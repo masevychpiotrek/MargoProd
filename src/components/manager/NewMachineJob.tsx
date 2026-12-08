@@ -14,9 +14,11 @@ export function normalizeOrderNumber(value: string): string | null {
 
 // Kierownik dodaje zlecenie na automat (migracja 090, production_job_create). Na automatach z włączonym
 // „Zlecenia zakłada tylko kierownik” to jedyny sposób rozpoczęcia zlecenia; operator wpisuje do niego serie.
-export default function NewMachineJob({ jobs, onCreated }: {
+export default function NewMachineJob({ jobs, onCreated, onQueued }: {
   jobs: Pick<ProductionJob, 'id' | 'order_number' | 'machine_id' | 'status' | 'assortment_name'>[]
   onCreated: (job: ProductionJob) => void
+  /** Zlecenie dodane do kolejki automatu (migracja 094) - bez przycisku, gdy kolejka nie jest używana. */
+  onQueued?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [machines, setMachines] = useState<MachineOption[]>([])
@@ -47,14 +49,38 @@ export default function NewMachineJob({ jobs, onCreated }: {
 
   const reset = () => { setOrder(''); setAssortmentName(''); setLabels(''); setClosePrevious(false); setError('') }
 
-  const submit = async () => {
+  const validate = (): string | null => {
     setError('')
     setInfo('')
     const orderNumber = normalizeOrderNumber(order)
-    if (!machineId) return setError('Wybierz automat.')
-    if (!orderNumber) return setError('Wpisz numer zlecenia, np. Z/04/12/26.')
-    if (!assortment) return setError('Wybierz asortyment.')
-    if (!qty) return setError('Wpisz liczbę etykiet większą od zera.')
+    if (!machineId) { setError('Wybierz automat.'); return null }
+    if (!orderNumber) { setError('Wpisz numer zlecenia, np. Z/04/12/26.'); return null }
+    if (!assortment) { setError('Wybierz asortyment.'); return null }
+    if (!qty) { setError('Wpisz liczbę etykiet większą od zera.'); return null }
+    return orderNumber
+  }
+
+  const queueJob = async () => {
+    const orderNumber = validate()
+    if (!orderNumber || !assortment) return
+    setBusy(true)
+    const { error: rpcError } = await supabase.rpc('production_job_queue_add', {
+      p_machine: machineId, p_order: orderNumber, p_assortment: assortment.name, p_labels: count
+    })
+    setBusy(false)
+    if (rpcError) {
+      setError(rpcError.message.includes('production_job_queue_add') ? 'Brak kolejki w bazie — uruchom migrację 094.' : rpcError.message)
+      return
+    }
+    setInfo(`Zlecenie ${orderNumber} dodane do kolejki ${machine?.name ?? 'automatu'}.`)
+    reset()
+    setOpen(false)
+    onQueued?.()
+  }
+
+  const submit = async () => {
+    const orderNumber = validate()
+    if (!orderNumber || !assortment) return
     if (running && !closePrevious) return setError(`Na automacie trwa zlecenie ${running.order_number}. Zaznacz jego zakończenie albo wybierz inny automat.`)
     setBusy(true)
     const { data, error: rpcError } = await supabase.rpc('production_job_create', {
@@ -134,9 +160,16 @@ export default function NewMachineJob({ jobs, onCreated }: {
       )}
 
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-      <button onClick={() => void submit()} disabled={busy} className="btn-primary w-full py-3 disabled:opacity-40">
-        {busy ? 'Dodawanie...' : running ? 'Zakończ poprzednie i dodaj zlecenie' : 'Dodaj zlecenie'}
-      </button>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <button onClick={() => void submit()} disabled={busy} className="btn-primary flex-1 py-3 disabled:opacity-40">
+          {busy ? 'Dodawanie...' : running ? 'Zakończ poprzednie i dodaj zlecenie' : 'Dodaj zlecenie'}
+        </button>
+        {onQueued && (
+          <button onClick={() => void queueJob()} disabled={busy} className="btn-secondary flex-1 py-3 disabled:opacity-40">
+            Dodaj do kolejki{running ? ` (po ${running.order_number})` : ''}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

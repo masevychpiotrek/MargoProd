@@ -12,7 +12,7 @@ import {
   isPlausibleBatchNumber, formatJobCopyText, formatDateTime,
   type AssortmentOption
 } from '@/lib/productionJobs'
-import type { ProductionJob, ProductionJobComponent, ProductionJobComponentHistory } from '@/types/database'
+import type { ProductionJob, ProductionJobComponent, ProductionJobComponentHistory, ProductionJobQueueItem } from '@/types/database'
 
 type HistoryRow = ProductionJobComponentHistory & { changed_by_profile?: { full_name: string } | { full_name: string }[] | null }
 
@@ -215,6 +215,10 @@ export default function OperatorProductionOrders() {
   const [confirmErrors, setConfirmErrors] = useState<string[]>([])
   const [confirming, setConfirming] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'ok' | 'fail'>('idle')
+  // Pierwsze zlecenie z kolejki automatu (migracja 094) - operator rozpoczyna je po zatwierdzeniu bieżącego.
+  const [nextQueued, setNextQueued] = useState<ProductionJobQueueItem | null>(null)
+  const [queueStarting, setQueueStarting] = useState(false)
+  const [queueError, setQueueError] = useState('')
 
   // Rejestr pol wpisu (tylko pierwszy wpis, nie wymiana) do automatycznego
   // przenoszenia fokusu na kolejna pusta pozycje po zapisie - operator wpisuje
@@ -227,8 +231,13 @@ export default function OperatorProductionOrders() {
   const load = async (silent = false) => {
     if (!activeMachine) { setLoading(false); return }
     if (!silent) setLoading(true)
-    const current = await fetchCurrentJob(activeMachine.id)
+    const [current, queued] = await Promise.all([
+      fetchCurrentJob(activeMachine.id),
+      supabase.from('production_job_queue').select('*').eq('machine_id', activeMachine.id).order('position').limit(1)
+        .then(({ data, error }) => (error ? null : (data?.[0] as ProductionJobQueueItem | undefined) ?? null))
+    ])
     setJob(current)
+    setNextQueued(queued)
     if (current) {
       const [comps, hist] = await Promise.all([fetchComponents(current.id), fetchHistory(current.id)])
       setComponents(comps)
@@ -474,6 +483,16 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
     setJob(prev => prev ? { ...prev, status: 'confirmed', confirmed_at: confirmedAt, confirmed_by: profile!.id } : prev)
   }
 
+  const handleStartQueued = async () => {
+    if (!nextQueued) return
+    setQueueStarting(true)
+    setQueueError('')
+    const { error } = await supabase.rpc('production_job_queue_start', { p_id: nextQueued.id, p_close_previous: false })
+    setQueueStarting(false)
+    if (error) setQueueError(error.message)
+    await load(true)
+  }
+
   const handleReopenJob = async () => {
     if (!job) return
     if (!confirm('Przywrócić to zlecenie do edycji? Będzie znów można wpisywać i wymieniać numery serii.')) return
@@ -567,7 +586,17 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
         <div className="card border-cyan-500/30 bg-cyan-500/5 text-sm text-cyan-100">
           <div className="font-bold text-white mb-1">Zlecenia na tym automacie dodaje kierownik</div>
           {job ? `Zlecenie ${job.order_number} jest zatwierdzone. ` : 'Na tym automacie nie ma trwającego zlecenia. '}
-          Gdy kierownik doda nowe zlecenie, pojawi się tutaj samo — wtedy wpisz serie półfabrykatów.
+          {nextQueued ? 'Kierownik zaplanował następne zlecenie:' : 'Gdy kierownik doda nowe zlecenie, pojawi się tutaj samo — wtedy wpisz serie półfabrykatów.'}
+          {nextQueued && (
+            <div className="mt-3 rounded-xl border border-cyan-500/40 bg-navy-900 p-3 space-y-2" aria-label="Następne zlecenie z kolejki">
+              <div className="font-mono text-lg font-bold text-white">{nextQueued.order_number}</div>
+              <div className="text-sm text-navy-300">{nextQueued.assortment_name} · {nextQueued.label_count.toLocaleString('pl-PL')} etykiet</div>
+              {queueError && <p role="alert" className="text-sm text-red-300">{queueError}</p>}
+              <button onClick={() => void handleStartQueued()} disabled={queueStarting} className="btn-primary w-full py-3 disabled:opacity-40">
+                {queueStarting ? 'Rozpoczynanie...' : `Rozpocznij zlecenie ${nextQueued.order_number}`}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

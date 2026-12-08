@@ -3,6 +3,8 @@ import { supabase } from '@/lib/supabase'
 import JobLabelPrint from '@/components/JobLabelPrint'
 import JobPrintHistory from '@/components/manager/JobPrintHistory'
 import NewMachineJob from '@/components/manager/NewMachineJob'
+import ProductionBoard, { fetchContainerCounts } from '@/components/manager/ProductionBoard'
+import JobProgressBar from '@/components/manager/JobProgressBar'
 import MachineLabelSettings from '@/components/admin/MachineLabelSettings'
 import { useLabelPrinting } from '@/hooks/useLabelPrinting'
 import { cn } from '@/lib/utils'
@@ -126,6 +128,10 @@ export default function ManagerProductionJobs() {
   const labelPrinting = useLabelPrinting(selectedJob?.machine_id)
   const [components, setComponents] = useState<ProductionJobComponent[]>([])
   const [history, setHistory] = useState<HistoryRow[]>([])
+  const [detailProgress, setDetailProgress] = useState<number | null>(null)
+  // Pasek realizacji trwających zleceń (z panelu „Na produkcji teraz”) i odświeżenie kolejki po zmianach.
+  const [progress, setProgress] = useState<Record<string, number>>({})
+  const [boardKey, setBoardKey] = useState(0)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
   const [correction, setCorrection] = useState<{ order: string; assortment: string; labels: string; reason: string } | null>(null)
@@ -172,15 +178,17 @@ export default function ManagerProductionJobs() {
     setDetailError('')
     setComponents([])
     setHistory([])
+    setDetailProgress(null)
     setCopiedComponent(null)
     setComponentCopyError(false)
     setCopyStatus('idle')
     setFallbackText(null)
     try {
-      const [comps, hist] = await Promise.all([fetchComponents(job.id), fetchHistory(job.id)])
+      const [comps, hist, counts] = await Promise.all([fetchComponents(job.id), fetchHistory(job.id), fetchContainerCounts([job.id])])
       if (request !== detailRequest.current) return
       setComponents(comps)
       setHistory(hist)
+      setDetailProgress(counts[job.id] ?? 0)
     } catch {
       if (request === detailRequest.current) setDetailError('Nie udało się pobrać półfabrykatów tego zlecenia. Spróbuj ponownie.')
     } finally {
@@ -555,7 +563,10 @@ export default function ManagerProductionJobs() {
         </div>
       </div>
 
-      <NewMachineJob jobs={jobs} onCreated={() => { void load() }} />
+      <NewMachineJob jobs={jobs} onCreated={() => { void load(); setBoardKey(k => k + 1) }} onQueued={() => setBoardKey(k => k + 1)} />
+
+      <ProductionBoard jobs={jobs} refreshKey={boardKey} onChanged={() => { void load() }} onProgress={setProgress}
+        onOpenJob={id => { const job = jobs.find(j => j.id === id); if (job) void openDetail(job) }} />
 
       <div className="flex flex-wrap items-center gap-3">
         <select aria-label="Miesiąc z numeru zlecenia" value={filterMonth} onChange={e => setFilterMonth(e.target.value)} className="input w-auto">
@@ -612,20 +623,20 @@ export default function ManagerProductionJobs() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-navy-700">
-                {['Numer zlecenia', 'Seria', 'Automat', 'Zmiana', 'Operator', 'Asortyment', 'Ilość szt.', 'Start', 'Status'].map(h => (
+                {['Numer zlecenia', 'Seria', 'Automat', 'Zmiana', 'Operator', 'Asortyment', 'Ilość szt.', 'Realizacja', 'Start', 'Status'].map(h => (
                   <th key={h} className="text-left py-3 px-4 text-xs font-bold text-navy-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={9} className="text-center py-8 text-navy-500">Ładowanie...</td></tr>
+                <tr><td colSpan={10} className="text-center py-8 text-navy-500">Ładowanie...</td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={9} className="text-center py-8 text-navy-500">Brak zleceń</td></tr>
+                <tr><td colSpan={10} className="text-center py-8 text-navy-500">Brak zleceń</td></tr>
               ) : filtered.map((job, index) => (
                 <Fragment key={job.id}>
                 {(index === 0 || productionJobPeriod(filtered[index - 1].order_number)?.key !== productionJobPeriod(job.order_number)?.key) && (
-                  <tr className="bg-navy-700/50"><td colSpan={9} className="px-4 py-3 font-bold text-brand">{productionJobPeriod(job.order_number)?.label ?? 'Bez rozpoznanego miesiąca'}</td></tr>
+                  <tr className="bg-navy-700/50"><td colSpan={10} className="px-4 py-3 font-bold text-brand">{productionJobPeriod(job.order_number)?.label ?? 'Bez rozpoznanego miesiąca'}</td></tr>
                 )}
                 <tr key={job.id} onClick={() => openDetail(job)}
                   className="border-b border-navy-800 hover:bg-navy-800/50 cursor-pointer">
@@ -636,6 +647,9 @@ export default function ManagerProductionJobs() {
                   <td className="py-2.5 px-4 text-navy-200">{one(job.operator)?.full_name ?? '—'}</td>
                   <td className="py-2.5 px-4 text-navy-200">{job.assortment_name}</td>
                   <td className="py-2.5 px-4 font-mono font-bold text-white">{job.calculated_qty.toLocaleString('pl-PL')}</td>
+                  <td className="py-2.5 px-4">{progress[job.id] !== undefined && job.status === 'active'
+                    ? <JobProgressBar compact used={progress[job.id]} total={job.label_count} multiplier={job.multiplier} />
+                    : <span className="text-navy-600">—</span>}</td>
                   <td className="py-2.5 px-4 font-mono text-xs text-navy-400">{new Date(job.started_at).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
                   <td className="py-2.5 px-4">
                     <span className={cn(
@@ -660,7 +674,7 @@ export default function ManagerProductionJobs() {
 
       {selectedJob && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(7,8,13,0.85)', backdropFilter: 'blur(8px)' }}>
-          <div className="bg-navy-800 border border-navy-600 rounded-2xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-navy-800 border border-navy-600 rounded-2xl p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between mb-4">
               <div>
                 <h2 className="text-xl font-bold text-white">{selectedJob.order_number}</h2>
@@ -678,6 +692,25 @@ export default function ManagerProductionJobs() {
               </div>
             ) : (
               <div className="space-y-5">
+                {labelPrinting && detailProgress !== null && (
+                  <div className="rounded-xl border border-navy-600 bg-navy-900/60 p-4" aria-label="Realizacja zlecenia w oknie">
+                    <JobProgressBar used={detailProgress} total={selectedJob.label_count} multiplier={selectedJob.multiplier} />
+                  </div>
+                )}
+                {labelPrinting && (
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-navy-400">Etykiety</h3>
+                    <JobPrintHistory key={`h-${selectedJob.id}`} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', machineCode: one(selectedJob.machine)?.code, operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />
+                    <JobLabelPrint key={selectedJob.id} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', machineCode: one(selectedJob.machine)?.code, operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />
+                    {/* Kierownik może poprawić numer dnia produkcyjnego (serii) automatu tego zlecenia. */}
+                    <details className="rounded-xl border border-navy-700 px-4 py-3">
+                    <summary className="cursor-pointer text-sm font-semibold text-navy-300 hover:text-white select-none">Dzień produkcyjny (seria) automatu</summary>
+                    <MachineLabelSettings key={selectedJob.machine_id} machineId={selectedJob.machine_id} machineName={one(selectedJob.machine)?.name ?? 'automat'} />
+                    </details>
+                  </div>
+                )}
+                <div className="space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-navy-400">Dane zlecenia</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
                   <div><div className="text-navy-500 text-xs">Automat</div><div className="text-white">{one(selectedJob.machine)?.name ?? '—'}</div></div>
                   <div><div className="text-navy-500 text-xs">Zmiana</div><div className="text-white">{selectedJob.shift_type}</div></div>
@@ -714,7 +747,7 @@ export default function ManagerProductionJobs() {
                   </form>}
                   {correctionError && <p role="alert" className="text-sm text-red-300">{correctionError}</p>}
                 </div>
-
+                </div>
                 <div>
                   <h3 className="text-base font-bold text-white mb-1">Półfabrykaty użyte w tym zleceniu</h3>
                   <p className="text-sm text-navy-400 mb-3">Serie posortowane rosnąco, bez powtórzeń — także z wymian. Przycisk kopiuje wszystkie serie półfabrykatu do jednej komórki Excela, oddzielone średnikami. Dren zbiera serie ze wszystkich stacji tego zlecenia.</p>
@@ -736,10 +769,10 @@ export default function ManagerProductionJobs() {
                     ))}
                   </div>
                 </div>
-
                 {history.length > 0 && (
-                  <div>
-                    <div className="text-xs font-bold uppercase tracking-wider text-navy-400 mb-2">Historia wymian</div>
+                  <details className="rounded-xl border border-navy-700 px-4 py-3 group">
+                    <summary className="cursor-pointer text-sm font-semibold text-navy-300 hover:text-white select-none">Historia wymian półfabrykatów ({history.length})</summary>
+                    <div className="mt-3">
                     <div className="space-y-1.5">
                       {history.map(h => (
                         <div key={h.id} className="text-xs text-navy-300">
@@ -751,16 +784,8 @@ export default function ManagerProductionJobs() {
                       ))}
                     </div>
                   </div>
+                  </details>
                 )}
-
-                {labelPrinting && (
-                  // Kierownik może poprawić numer dnia produkcyjnego (serii) automatu tego zlecenia.
-                  <div className="rounded-xl border border-navy-600 px-4 pb-4">
-                    <MachineLabelSettings key={selectedJob.machine_id} machineId={selectedJob.machine_id} machineName={one(selectedJob.machine)?.name ?? 'automat'} />
-                  </div>
-                )}
-                {labelPrinting && <JobPrintHistory key={`h-${selectedJob.id}`} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', machineCode: one(selectedJob.machine)?.code, operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />}
-                {labelPrinting && <JobLabelPrint key={selectedJob.id} jobId={selectedJob.id} job={{ ...selectedJob, machineName: one(selectedJob.machine)?.name ?? '—', machineCode: one(selectedJob.machine)?.code, operatorName: one(selectedJob.operator)?.full_name ?? '' }} components={components} />}
 
                 <button onClick={handleCopy} className="btn-primary w-full py-3">
                   {copyStatus === 'ok' ? 'Skopiowano ✓' : copyStatus === 'fail' ? 'Nie udało się skopiować — zaznacz poniżej' : 'Kopiuj dane zlecenia'}

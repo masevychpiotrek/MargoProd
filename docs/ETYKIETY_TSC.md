@@ -43,6 +43,14 @@ rozpoczęto zlecenie) — ta zmiana jest drukowana na etykiecie. Operator drukuj
 swojej bieżącej zmiany; etykiety z innych zmian — kierownik. Po nadaniu pojemnika operator odpowiada, czy etykieta
 wyszła; „Nie — drukuj jeszcze raz” drukuje ją ponownie bez „KOPIA” (pierwszej nie ma), wydruk jest liczony w bazie.
 
+Kolejka zleceń i realizacja (migracja 094): panel kierownika *Zlecenia produkcyjne* ma na górze „Na produkcji teraz”
+— każdy automat z trwającym zleceniem i kolorowym paskiem realizacji (nadane pojemniki / liczba etykiet, zostało etykiet
+i sztuk; tylko automaty z włączonymi etykietami) oraz kolejką kolejnych zleceń. Kierownik dodaje zlecenie przyciskiem
+„Dodaj do kolejki”, zmienia kolejność (↑ ↓), usuwa (✕) albo uruchamia od razu (▶, przy trwającym zleceniu — przezbrojenie).
+Operator po zatwierdzeniu bieżącego zlecenia widzi następne z kolejki i rozpoczyna je jednym przyciskiem (tylko pierwsze,
+tylko na automacie, na którym ma otwartą zmianę). Zlecenie z kolejki nie startuje samo — zatwierdzone przez pomyłkę
+zlecenie da się dalej przywrócić do edycji. Wszystkie zmiany kolejki są w audit_logs (`table_name = 'production_job_queue'`).
+
 Historia wydruku (migracja 093): każdy ponowny wydruk zapisuje w audit_logs kto i kiedy drukował
 (`new_values.event = 'label_reprint'`). Kierownik widzi w panelu *Zlecenia produkcyjne* → zlecenie → „Historia wydruku
 etykiet” wszystkie pojemniki (seria, etykieta, data, zmiana, operator), ich kopie (KOPIA 1, 2… — kto, kiedy) i może

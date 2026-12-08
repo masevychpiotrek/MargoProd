@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useAuthStore } from '../src/stores/authStore'
 import { useShiftStore } from '../src/stores/shiftStore'
 import NewMachineJob from '../src/components/manager/NewMachineJob'
 import OperatorProductionOrders from '../src/pages/operator/ProductionOrders'
 import JobPrintHistory from '../src/components/manager/JobPrintHistory'
+import ProductionBoard from '../src/components/manager/ProductionBoard'
+import ManagerProductionJobs from '../src/pages/manager/ProductionJobs'
+import { supabase } from '../src/lib/supabase'
 import type { Machine, Profile, ProductionJob, Shift } from '../src/types/database'
 import '../src/index.css'
 
@@ -20,14 +23,28 @@ function Manager() {
   return <NewMachineJob jobs={jobs} onCreated={job => setJobs(prev => [...prev.map(j => j.machine_id === job.machine_id && j.status === 'active' ? { ...j, status: 'confirmed' } : j), job])} />
 }
 
+// Tryb ?queue: kierownik z panelem „Na produkcji teraz” i kolejką (migracja 094).
+function ManagerWithQueue() {
+  const [jobs, setJobs] = useState<ProductionJob[]>([])
+  const [key, setKey] = useState(0)
+  const load = () => { void supabase.from('production_jobs').select('*').then(({ data }) => setJobs((data ?? []) as ProductionJob[])) }
+  useEffect(load, [])
+  return <div className="space-y-4">
+    <NewMachineJob jobs={jobs} onCreated={() => { load(); setKey(k => k + 1) }} onQueued={() => setKey(k => k + 1)} />
+    <ProductionBoard jobs={jobs} refreshKey={key} onChanged={load} onOpenJob={() => {}} />
+  </div>
+}
+
 const historyJob = { id: 'job-1', order_number: 'Z/04/12/26', assortment_name: 'IS PRO SAFETY 180 cm', label_count: 3, multiplier: 650,
   calculated_qty: 1950, machine_id: 'a4', status: 'active', started_at: '2026-12-03T07:00:00Z', series_number: null, shift_type: 'I',
   machineName: 'Automat 4', machineCode: 'A4', operatorName: 'Jan Kowalski' } as never
 
-createRoot(document.getElementById('root')!).render(location.search.includes('history')
+createRoot(document.getElementById('root')!).render(location.search.includes('page')
+  ? <section aria-label="kierownik" className="p-4"><ManagerProductionJobs /></section>
+  : location.search.includes('history')
   ? <section aria-label="kierownik" className="p-4"><JobPrintHistory jobId="job-1" job={historyJob} components={[]} /></section>
   : <div className="grid grid-cols-2 gap-6 p-4">
-    <section aria-label="kierownik"><Manager /></section>
+    <section aria-label="kierownik">{location.search.includes('queue') ? <ManagerWithQueue /> : <Manager />}</section>
     <section aria-label="operator"><OperatorProductionOrders /></section>
   </div>
 )

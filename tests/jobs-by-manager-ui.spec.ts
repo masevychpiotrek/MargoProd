@@ -224,3 +224,127 @@ test('manager sees the print history of an order and reprints a label from any s
   await expect(history).toContainText('KOPIA 2: 03.12.2026, 10:00 · Anna Kierownik')
   await history.screenshot({ path: 'test-results/jobs-by-manager/print-history.png' })
 })
+
+test('manager sees order progress and plans a queue; the operator starts the next queued order after confirming', async ({ page }) => {
+  const db = await mockDb(page)
+  db.jobs.push({ id: 'job-1', order_number: 'Z/04/12/26', assortment_name: 'IS PRO SAFETY 180 cm', label_count: 10, multiplier: 650,
+    calculated_qty: 6500, machine_id: 'a4', status: 'active', started_at: '2026-12-03T07:00:00Z', series_number: null, shift_type: 'I' })
+  const queue: Record<string, unknown>[] = []
+  const containers = Array.from({ length: 4 }, (_, i) => ({ id: `c${i}`, job_id: 'job-1' }))
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' }
+  await page.route('http://127.0.0.1:4198/**', async route => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, body: '' })
+    const url = new URL(req.url())
+    const path = url.pathname
+    const json = (v: unknown) => route.fulfill({ headers, body: JSON.stringify(v) })
+    const sorted = () => queue.sort((a, b) => (a.position as number) - (b.position as number))
+    if (path.endsWith('/machine_label_settings')) return json([{ machine_id: 'a4', enabled: true }])
+    if (path.endsWith('/production_job_containers')) return json(url.searchParams.get('job_id')?.includes('job-1') ? containers : [])
+    if (path.endsWith('/production_job_queue')) {
+      const m = url.searchParams.get('machine_id')?.replace('eq.', '')
+      return json(sorted().filter(q => !m || q.machine_id === m).slice(0, Number(url.searchParams.get('limit') ?? Infinity)))
+    }
+    if (path.endsWith('/rpc/production_job_queue_add')) {
+      const b = req.postDataJSON()
+      const item = { id: `q${queue.length + 1}`, machine_id: b.p_machine, order_number: b.p_order, assortment_name: b.p_assortment, label_count: b.p_labels,
+        position: queue.length + 1, created_by: null, created_at: '2026-12-03T08:00:00Z' }
+      queue.push(item)
+      return json(item)
+    }
+    if (path.endsWith('/rpc/production_job_queue_move')) {
+      const b = req.postDataJSON()
+      const list = sorted()
+      const i = list.findIndex(q => q.id === b.p_id)
+      const n = list[i + b.p_dir]
+      if (n) { const p = list[i].position; list[i].position = n.position; n.position = p }
+      return json(null)
+    }
+    if (path.endsWith('/rpc/production_job_queue_start')) {
+      const b = req.postDataJSON()
+      const item = queue.find(q => q.id === b.p_id)!
+      queue.splice(queue.indexOf(item), 1)
+      const job = { id: `job-${db.jobs.length + 1}`, order_number: item.order_number as string, assortment_name: item.assortment_name, label_count: item.label_count,
+        multiplier: 700, calculated_qty: (item.label_count as number) * 700, machine_id: 'a4', status: 'active', started_at: '2026-12-03T09:00:00Z', series_number: null }
+      db.jobs.push(job)
+      return json(job)
+    }
+    return route.fallback()
+  })
+  await page.goto('/tests/jobs-by-manager.html?queue')
+  const manager = page.getByRole('region', { name: 'kierownik' })
+  const operator = page.getByRole('region', { name: 'operator' })
+  const a4 = manager.getByLabel('Automat Automat 4')
+
+  // pasek realizacji: 4 z 10 etykiet
+  await expect(a4.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40')
+  await expect(a4).toContainText('Zostało 6 etykiet · 3900 szt.')
+  await expect(a4).toContainText('Kolejka (0)')
+
+  for (const [order, labels] of [['05/12/26', '100'], ['06/12/26', '50']]) {
+    await manager.getByRole('button', { name: 'Nowe zlecenie na automat' }).click()
+    await expect(manager.getByRole('combobox', { name: /^Automat/ })).toHaveValue('a4')
+    await manager.getByLabel('Numer zlecenia').fill(order)
+    await manager.getByLabel('Asortyment').selectOption('IS PRO 150 cm')
+    await manager.getByLabel('Liczba etykiet').fill(labels)
+    await manager.getByRole('button', { name: 'Dodaj do kolejki (po Z/04/12/26)' }).click()
+    await expect(manager.getByText(`Zlecenie Z/${order} dodane do kolejki Automat 4.`)).toBeVisible()
+  }
+  await expect(a4).toContainText('Kolejka (2)')
+  await expect(a4.getByLabel('Kolejka Z/05/12/26')).toContainText('IS PRO 150 cm · 100 et. · 70 000 szt.')
+  await a4.getByLabel('Kolejka Z/06/12/26').getByRole('button', { name: 'W górę' }).click()
+  await expect(a4.getByLabel(/^Kolejka Z\//).first()).toContainText('Z/06/12/26')
+  await manager.screenshot({ path: 'test-results/jobs-by-manager/queue.png' })
+
+  // operator zatwierdza bieżące (tu: w atrapie) i rozpoczyna pierwsze z kolejki
+  db.jobs[0].status = 'confirmed'
+  await page.reload()
+  const next = operator.getByLabel('Następne zlecenie z kolejki')
+  await expect(next).toContainText('Z/06/12/26')
+  await next.getByRole('button', { name: 'Rozpocznij zlecenie Z/06/12/26' }).click()
+  await expect(operator.getByText('Z/06/12/26').first()).toBeVisible()
+  await expect(next).toHaveCount(0)
+  await expect(manager.getByLabel('Automat Automat 4')).toContainText('Kolejka (1)', { timeout: 35_000 })
+})
+
+test('order window: progress and labels on top, order data below, batch change history collapsed', async ({ page }) => {
+  const job = { id: 'job-1', order_number: 'Z/04/12/26', assortment_name: 'IS PRO SAFETY 180 cm', label_count: 10, multiplier: 650, calculated_qty: 6500,
+    machine_id: 'a4', machine: { name: 'Automat 4', code: 'A4' }, operator: { full_name: 'Jan Kowalski' }, status: 'active',
+    started_at: '2026-12-03T07:00:00Z', series_number: null, shift_type: 'I', updated_at: '2026-12-03T07:00:00Z' }
+  const containers = Array.from({ length: 7 }, (_, i) => ({ id: `c${i}`, job_id: 'job-1', label_no: i + 1, series_number: `4110${i + 1}`, batches: [],
+    created_at: '2026-12-03T08:00:00Z', reprint_count: 0 }))
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' }
+  await page.route('http://127.0.0.1:4198/**', async route => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers, body: '' })
+    const path = new URL(req.url()).pathname
+    const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object')
+    const json = (rows: unknown[]) => route.fulfill({ headers, body: JSON.stringify(single ? rows[0] ?? null : rows) })
+    if (path.endsWith('/app_feature_flags')) return json([{ enabled: true }])
+    if (path.endsWith('/machine_label_settings')) return json([{ machine_id: 'a4', enabled: true, current_day: 411 }])
+    if (path.endsWith('/machines')) return json([{ id: 'a4', name: 'Automat 4', code: 'A4', jobs_by_manager: true }])
+    if (path.endsWith('/production_jobs')) return json([job])
+    if (path.endsWith('/production_job_containers')) return json(containers)
+    if (path.endsWith('/production_job_components')) return json([{ id: 'k1', job_id: 'job-1', component_key: 'igla', component_label: 'Igła biorcza', is_dren: false, batch_number: 'B-200', sort_order: 1 }])
+    if (path.endsWith('/production_job_component_history')) return json([{ id: 'h1', job_id: 'job-1', component_id: 'k1', previous_batch_number: 'B-100', new_batch_number: 'B-200',
+      changed_at: '2026-12-03T09:00:00Z', changed_by_profile: { full_name: 'Jan Kowalski' } }])
+    return json([])
+  })
+  await page.goto('/tests/jobs-by-manager.html?page')
+  await expect(page.getByLabel('Automat Automat 4').getByRole('progressbar')).toHaveAttribute('aria-valuenow', '70')
+  // pasek w tabeli przy trwającym zleceniu
+  await expect(page.locator('tbody').getByRole('progressbar')).toHaveAttribute('aria-valuenow', '70')
+  await page.locator('tbody').getByText('Z/04/12/26').click()
+  const modal = page.locator('.fixed.inset-0')
+  await expect(modal.getByLabel('Historia wydruku etykiet')).toBeVisible()
+  await expect(modal.getByLabel('Realizacja zlecenia w oknie')).toContainText('Zostało 3 etykiet · 1950 szt.')
+  const text = await modal.innerText()
+  const order = ['Wykonano', 'ETYKIETY', 'Historia wydruku etykiet', 'DANE ZLECENIA', 'Półfabrykaty użyte', 'Historia wymian półfabrykatów (1)']
+  const positions = order.map(t => text.indexOf(t))
+  expect(positions.every(p => p >= 0)).toBe(true)
+  expect([...positions].sort((a, b) => a - b)).toEqual(positions)
+  await expect(modal.getByText('B-100', { exact: true })).toBeHidden()
+  await modal.getByText('Historia wymian półfabrykatów (1)').click()
+  await expect(modal.getByText('B-100', { exact: true })).toBeVisible()
+  await modal.locator('> div').screenshot({ path: 'test-results/jobs-by-manager/order-window.png' })
+})
