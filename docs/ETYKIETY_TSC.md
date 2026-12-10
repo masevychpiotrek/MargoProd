@@ -80,12 +80,14 @@ pojemników mają ich serię i są drukowane jako „KOPIA”; pozostałe mają 
 Układ etykiety „ETYKIETA WYROBU” (FPS/PD/07-13.01):
 - nagłówek: logo Margomed, nazwa i symbol formularza, numer etykiety `n / liczba etykiet`, ewentualnie „KOPIA”,
 - NAZWA WYROBU (asortyment) i liczba sztuk w pojemniku (np. `650 szt.`),
-- NR SERII MONTAŻOWEJ: seria tekstem + kod kreskowy Code 128 zawierający **tylko serię** (moduł 3 punkty
-  300 dpi; przy dłuższej serii węższy, a gdy się nie mieści — sam tekst). Bez pojemnika: 8 pustych kratek,
-- NR ZLECENIA, AUTOMAT (oznaczenie EW/MA/03 / EW/MA/04, inne automaty — nazwa),
-- DATA, GODZINA (chwila nadania pojemnika) i ZMIANA — puste na etykiecie bez pojemnika,
-- kwadratowy kod QR z seriami półfabrykatów (12 standardowych + 8 stacji drenu),
-- OPERATOR — CZYTELNY PODPIS (imię i nazwisko operatora pojemnika + linia na podpis) i PIECZĄTKA KJ.
+- po lewej: OPERATOR — CZYTELNY PODPIS (imię i nazwisko operatora pojemnika + linia na podpis),
+  pod nim NR ZLECENIA, AUTOMAT (oznaczenie EW/MA/03 / EW/MA/04, inne automaty — nazwa), DATA, GODZINA
+  (chwila nadania pojemnika) i ZMIANA — puste na etykiecie bez pojemnika,
+- po prawej u góry: kwadratowy kod QR z seriami półfabrykatów (12 standardowych + 8 stacji drenu),
+- na dole: NR SERII MONTAŻOWEJ — kod kreskowy Code 128 z **tylko serią** w lewym dolnym rogu (jak najdalej
+  od kodu QR, żeby czytnik nie łapał obu kodów naraz) i duża seria tekstem (20 pt). Moduł kodu 3 punkty
+  300 dpi; przy dłuższej serii węższy, a gdy się nie mieści — sam tekst. Bez pojemnika: 8 pustych kratek.
+  Obok PIECZĄTKA KJ.
 
 Logo: `src/assets/margomed-logo.png` (czarne, bez półtonów, wklejane do wydruku jako data URI). Gdy będzie
 dostępne logo wektorowe, wystarczy podmienić ten plik.

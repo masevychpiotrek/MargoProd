@@ -146,7 +146,7 @@ test('rotated print sends a portrait 80x100 mm page with the label turned', () =
 test('series is printed as text plus a Code 128 barcode with only the series, which decodes back', () => {
   for (const series of ['30201', 'A-30201', 'B-100001']) {
     const html = buildJobLabelsHtml(job, components, 1, 1, 0, [{ label_no: 1, series_number: series, batches: components, created_at: '2026-12-01T10:00:00Z' }])
-    assert.match(html, new RegExp(`<div class="series-val">${series}</div><div class="bc"><svg`))
+    assert.match(html, new RegExp(`<div class="series-row"><div class="bc"><svg[^]*?</svg></div><div class="series-val">${series}</div>`))
     const svg = html.match(/<div class="bc">(<svg[^]*?<\/svg>)/)[1]
     assert.equal(decodeBarcode(svg), series)
     // moduł 3 punkty 300 dpi, kod mieści się w polu serii
@@ -186,4 +186,15 @@ test('reprinted container label is marked KOPIA, the original is not', () => {
   const base = { label_no: 1, series_number: '30201', batches: components, created_at: '2026-12-03T05:00:00Z' }
   assert.doesNotMatch(buildJobLabelsHtml(job, components, 1, 1, 0, [base]), /KOPIA/)
   assert.match(buildJobLabelsHtml(job, components, 1, 1, 0, [{ ...base, copy: true }]), /<em class="copy">KOPIA<\/em>/)
+})
+
+test('layout: operator on top, big series with barcode at the bottom far from the QR', () => {
+  const html = buildJobLabelsHtml(job, components, 1, 1, 0, [{ label_no: 1, series_number: 'B-41101', batches: components, created_at: '2026-12-01T10:00:00Z', operatorName: 'Jan Kowalski' }])
+  const at = s => { const i = html.indexOf(s); assert.ok(i >= 0, s); return i }
+  assert.ok(at('class="op"') < at('class="qr"'), 'operator w górnej części, obok QR')
+  assert.ok(at('class="qr"') < at('class="bottom"'), 'seria pod kodem QR')
+  assert.ok(at('class="bottom"') < at('NR SERII MONTAŻOWEJ'))
+  assert.ok(at('<div class="bc">') < at('<div class="series-val">'), 'kod kreskowy w lewym dolnym rogu')
+  assert.match(html, /\.series-val \{[^}]*font-size: 20pt/)
+  assert.doesNotMatch(html, /<footer>|MargoLine/)
 })

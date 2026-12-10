@@ -18,10 +18,12 @@ const DOT_MM = 25.4 / 300 // jeden punkt głowicy 300 dpi
 const QR_MAX_MM = 30
 const SERIES_BOX_COUNT = 8
 const BARCODE_MAX_MM = 33.5
-// Szerokość pola na serię + kod kreskowy (wnętrze ramki NR SERII bez odstępów) i szerokość znaku serii (Consolas 14 pt).
-const SERIES_ROW_MM = 54
-const SERIES_CHAR_MM = 2.8
-const BARCODE_HEIGHT_MM = 7.5
+// Seria jest na dole etykiety (lewy dolny róg), jak najdalej od kodu QR (prawy górny róg) - czytnik nie łapie
+// wtedy obu kodów naraz. Szerokość pola na kod kreskowy + serię (wnętrze ramki NR SERII) i szerokość znaku
+// serii (Consolas 20 pt).
+const SERIES_ROW_MM = 58
+const SERIES_CHAR_MM = 4
+const BARCODE_HEIGHT_MM = 9
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -272,7 +274,7 @@ function labelHtml(job: JobLabelData, { labelNo, series, qr, operatorName, creat
   const barcodeRoom = series ? Math.min(BARCODE_MAX_MM, SERIES_ROW_MM - [...series].length * SERIES_CHAR_MM) : 0
   const barcode = series ? code128Svg(series, barcodeRoom, BARCODE_HEIGHT_MM, 6) : null
   const seriesHtml = series
-    ? `<div class="series-row"><div class="series-val">${e(series)}</div>${barcode ? `<div class="bc">${barcode}</div>` : ''}</div>`
+    ? `<div class="series-row">${barcode ? `<div class="bc">${barcode}</div>` : ''}<div class="series-val">${e(series)}</div></div>`
     : `<div class="series-boxes">${'<i></i>'.repeat(SERIES_BOX_COUNT)}</div>`
   const name = job.assortment_name.trim()
   const v = (value: string) => `<div class="v${value.length > 11 ? ' sm' : ''}">${e(value)}</div>`
@@ -286,7 +288,7 @@ function labelHtml(job: JobLabelData, { labelNo, series, qr, operatorName, creat
   <div class="product"><div class="pname"><div class="cap">NAZWA WYROBU</div><span${name.length > 18 ? ' class="long"' : ''}>${e(name)}</span></div><b>${job.multiplier} szt.</b></div>
   <div class="main">
     <div class="left">
-      <div class="series"><div class="cap">NR SERII MONTAŻOWEJ</div>${seriesHtml}</div>
+      <div class="op"><div class="cap">OPERATOR — CZYTELNY PODPIS</div><div class="v">${e(operatorName)}</div><div class="line"></div></div>
       <div class="grid">
         <div class="w6"><div class="cap">NR ZLECENIA</div>${v(job.order_number)}</div>
         <div class="w6 r"><div class="cap">AUTOMAT</div>${v(machineDesignation(job.machineCode, job.machineName))}</div>
@@ -298,7 +300,7 @@ function labelHtml(job: JobLabelData, { labelNo, series, qr, operatorName, creat
     <div class="qr">${qr}<div class="qcap">serie półfabrykatów</div></div>
   </div>
   <div class="bottom">
-    <div class="op"><div class="cap">OPERATOR — CZYTELNY PODPIS</div><div class="v">${e(operatorName)}</div><div class="line"></div></div>
+    <div class="series"><div class="cap">NR SERII MONTAŻOWEJ</div>${seriesHtml}</div>
     <div class="kj"><div class="cap">PIECZĄTKA KJ</div></div>
   </div>
 </section>`
@@ -362,18 +364,18 @@ export function buildJobLabelsHtml(
   .main { display: flex; gap: 2mm; flex: none; }
   .left { flex: 1; display: flex; flex-direction: column; gap: 1.3mm; min-width: 0; }
   .cap { font-size: 6pt; font-weight: 700; letter-spacing: 0.25mm; line-height: 1.2; }
-  .series { border: 0.6mm solid #000; padding: 0.8mm 1.4mm 1mm; }
-  .series-row { display: flex; align-items: center; justify-content: space-between; gap: 1.5mm; padding-right: 1.5mm; } .bc { flex: none; }
-  .series-val { font-family: Consolas, 'Courier New', monospace; font-size: 14pt; font-weight: 700; line-height: 1.05; white-space: nowrap; }
+  .series { flex: 1; min-width: 0; border: 0.8mm solid #000; padding: 0.8mm 1.4mm 1mm; display: flex; flex-direction: column; }
+  .series-row { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 2mm; padding-left: 0.5mm; } .bc { flex: none; }
+  .series-val { font-family: Consolas, 'Courier New', monospace; font-size: 20pt; font-weight: 800; line-height: 1; white-space: nowrap; }
   .bc svg { display: block; fill: #000; }
-  .series-boxes { display: grid; grid-template-columns: repeat(${SERIES_BOX_COUNT}, 1fr); gap: 0.7mm; margin-top: 0.5mm; } .series-boxes i { border: 0.35mm solid #000; height: 8mm; }
+  .series-boxes { display: grid; grid-template-columns: repeat(${SERIES_BOX_COUNT}, 1fr); gap: 0.7mm; margin-top: 0.5mm; } .series-boxes i { border: 0.35mm solid #000; height: 10mm; }
   .grid { display: grid; grid-template-columns: repeat(12, 1fr); border: 0.35mm solid #000; }
   .grid > div { padding: 0.5mm 1.2mm; min-height: 7.6mm; border-right: 0.35mm solid #000; min-width: 0; } .grid > .r { border-right: 0; } .grid > .b { border-top: 0.35mm solid #000; }
   .w6 { grid-column: span 6; } .w5 { grid-column: span 5; } .w4 { grid-column: span 4; } .w3 { grid-column: span 3; }
   .v { font-size: 10pt; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .v.sm { font-size: 8pt; line-height: 1.5; }
   .qr { width: 31mm; display: flex; flex-direction: column; align-items: center; } .qr svg { display: block; fill: #000; } .qcap { font-size: 5.5pt; letter-spacing: 0.2mm; margin-top: -0.6mm; }
   .bottom { flex: 1; display: flex; gap: 2mm; min-height: 0; }
-  .op { flex: 1; min-width: 0; border: 0.6mm solid #000; padding: 0.8mm 1.4mm; display: flex; flex-direction: column; } .op .line { margin-top: auto; border-bottom: 0.3mm dashed #000; margin-bottom: 1.2mm; }
+  .op { border: 0.6mm solid #000; padding: 0.8mm 1.4mm; display: flex; flex-direction: column; height: 13mm; flex: none; } .op .line { margin-top: auto; border-bottom: 0.3mm dashed #000; margin-bottom: 0.8mm; }
   .kj { width: 31mm; border: 0.6mm solid #000; padding: 0.8mm 1.4mm; }
   @media screen { body { background: #888; padding: 8mm; } .page { background: #fff; margin: 0 auto 6mm; } }
 </style></head><body>
