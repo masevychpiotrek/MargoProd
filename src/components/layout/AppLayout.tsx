@@ -16,6 +16,7 @@ import { setTestModeEnabled, useTestMode } from '@/hooks/useTestMode'
 import { usePresence } from '@/hooks/usePresence'
 import { useTabletKeyboard } from '@/hooks/useTabletKeyboard'
 import FullscreenButton from './FullscreenButton'
+import { SantaHat } from '@/components/shared/ChristmasTheme'
 import { canChooseFunction } from '@/lib/accountRoles'
 
 const Icons = {
@@ -393,8 +394,9 @@ export default function AppLayout() {
         {/* Brand */}
         <div className="p-4 border-b border-navy-700 flex-shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-navy-900 border border-yellow-600/30 flex items-center justify-center flex-shrink-0">
+            <div className="relative w-9 h-9 rounded-xl bg-navy-900 border border-yellow-600/30 flex items-center justify-center flex-shrink-0">
               {Icons.logo}
+              <SantaHat className="absolute -top-3 -right-2" />
             </div>
             {sidebarOpen && (
               <div>

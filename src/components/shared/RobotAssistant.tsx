@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { useShiftStore } from '@/stores/shiftStore'
 import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
+import { SantaHat, isChristmasSeason } from './ChristmasTheme'
 
 interface ChatMessage {
   from: 'bot' | 'user'
@@ -214,25 +215,81 @@ export default function RobotAssistant() {
 
 function RobotIcon({ active, small = false }: { active: boolean; small?: boolean }) {
   const scale = small ? 'scale-75' : 'scale-100'
+  const xmas = useMemo(() => isChristmasSeason(), [])
+  const eye = active ? '#fca5a5' : '#67e8f9'
+  const accent = active ? '#f87171' : '#c9a84c'
   return (
     <span className={cn('relative block h-20 w-20 shrink-0', scale)}>
-      <span className="absolute bottom-0 left-1/2 h-3 w-14 -translate-x-1/2 rounded-full bg-black/30 blur-[2px]" />
-      <span className="absolute left-1/2 top-1 h-4 w-px -translate-x-1/2 bg-brand" />
-      <span className="absolute left-1/2 top-0 h-3 w-3 -translate-x-1/2 rounded-full bg-brand shadow-md shadow-brand/60" />
-      <span className={cn(
-        'absolute left-1/2 top-5 h-12 w-16 -translate-x-1/2 rounded-2xl border bg-[linear-gradient(145deg,#243b63,#0f1a2e_62%,#070d1a)] shadow-xl shadow-black/40',
-        active ? 'border-red-400 shadow-red-500/20' : 'border-brand/50'
-      )}>
-        <span className={cn('absolute inset-x-3 top-2 h-6 rounded-xl border', active ? 'border-red-300/30 bg-red-950' : 'border-cyan-300/20 bg-navy-950')} />
-        <span className={cn('absolute left-5 top-4 h-3 w-3 rounded-full shadow-md', active ? 'bg-red-300 shadow-red-300/80' : 'bg-cyan-300 shadow-cyan-300/80')} />
-        <span className={cn('absolute right-5 top-4 h-3 w-3 rounded-full shadow-md', active ? 'bg-red-300 shadow-red-300/80' : 'bg-cyan-300 shadow-cyan-300/80')} />
-        <span className={cn('absolute left-1/2 top-8 h-1.5 -translate-x-1/2 rounded-full', active ? 'w-9 bg-red-300' : 'w-6 bg-brand')} />
-      </span>
-      <span className="absolute bottom-5 left-1/2 h-9 w-12 -translate-x-1/2 rounded-xl border border-brand/30 bg-[linear-gradient(180deg,#1a2d4a,#0f1a2e)] shadow-lg shadow-black/30">
-        <span className="absolute left-3 top-2 h-2 w-2 rounded-full bg-brand/70" />
-        <span className="absolute right-3 top-2 h-2 w-2 rounded-full bg-brand/70" />
-        <span className="absolute bottom-2 left-1/2 h-1 w-7 -translate-x-1/2 rounded bg-navy-700" />
-      </span>
+      <svg viewBox="0 0 80 80" className="absolute inset-0 h-full w-full drop-shadow-[0_6px_10px_rgba(0,0,0,0.45)]" aria-hidden="true">
+        <defs>
+          <linearGradient id="robot-shell" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#2b4675" />
+            <stop offset="0.6" stopColor="#13213a" />
+            <stop offset="1" stopColor="#0a1222" />
+          </linearGradient>
+          <pattern id="robot-scarf" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+            <rect width="8" height="8" fill="#f8fafc" />
+            <rect width="5" height="8" fill="#dc2626" />
+          </pattern>
+        </defs>
+
+        {/* cień */}
+        <ellipse cx="40" cy="76" rx="20" ry="3" fill="rgba(0,0,0,0.35)" />
+
+        {/* antena */}
+        <line x1="40" y1="5" x2="40" y2="14" stroke={accent} strokeWidth="1.5" />
+        <circle cx="40" cy="5" r="3" fill={accent} className={active ? 'animate-pulse' : undefined} />
+
+        {/* ręce */}
+        <rect x="14" y="52" width="7" height="14" rx="3.5" fill="url(#robot-shell)" stroke={accent} strokeOpacity="0.4" />
+        <rect x="59" y="52" width="7" height="14" rx="3.5" fill="url(#robot-shell)" stroke={accent} strokeOpacity="0.4" />
+
+        {/* korpus */}
+        <rect x="23" y="47" width="34" height="25" rx="8" fill="url(#robot-shell)" stroke={accent} strokeOpacity="0.45" />
+        {xmas ? (
+          <>
+            <circle cx="40" cy="58" r="2.4" fill="#ef4444" className="animate-pulse" />
+            <circle cx="40" cy="66" r="2.4" fill="#22c55e" />
+          </>
+        ) : (
+          <>
+            <circle cx="33" cy="56" r="2" fill={accent} fillOpacity="0.75" />
+            <circle cx="47" cy="56" r="2" fill={accent} fillOpacity="0.75" />
+            <rect x="32" y="64" width="16" height="2.5" rx="1.25" fill="#1e3354" />
+          </>
+        )}
+
+        {/* głowa */}
+        <rect x="14" y="13" width="52" height="34" rx="12" fill="url(#robot-shell)" stroke={active ? '#f87171' : accent} strokeOpacity={active ? 1 : 0.6} />
+        <rect x="20" y="19" width="40" height="20" rx="9" fill={active ? '#450a0a' : '#060c18'} stroke={eye} strokeOpacity="0.25" />
+        <circle cx="31" cy="28" r="3.6" fill={eye} />
+        <circle cx="49" cy="28" r="3.6" fill={eye} />
+        <circle cx="32.2" cy="26.8" r="1.1" fill="#fff" fillOpacity="0.8" />
+        <circle cx="50.2" cy="26.8" r="1.1" fill="#fff" fillOpacity="0.8" />
+        {active ? (
+          <rect x="31" y="34" width="18" height="2.4" rx="1.2" fill={eye} />
+        ) : (
+          <path d="M34 33.5 Q40 37.5 46 33.5" stroke={accent} strokeWidth="2" fill="none" strokeLinecap="round" />
+        )}
+        {xmas && !active && (
+          <>
+            <ellipse cx="24.5" cy="34" rx="3" ry="1.6" fill="#fb7185" fillOpacity="0.55" />
+            <ellipse cx="55.5" cy="34" rx="3" ry="1.6" fill="#fb7185" fillOpacity="0.55" />
+          </>
+        )}
+
+        {/* szalik */}
+        {xmas && (
+          <>
+            <rect x="20" y="44" width="40" height="7" rx="3.5" fill="url(#robot-scarf)" />
+            <path d="M48 48 L54 48 L56 63 L50 64 Z" fill="url(#robot-scarf)" />
+            <path d="M50 64 l1 3 M52 63.7 l1 3 M54 63.4 l1 3" stroke="#f8fafc" strokeWidth="1" />
+          </>
+        )}
+      </svg>
+      {xmas && (
+        <SantaHat className="absolute -top-2 left-1/2 -translate-x-[40%] rotate-[12deg] drop-shadow-md" width={36} height={33} />
+      )}
     </span>
   )
 }
