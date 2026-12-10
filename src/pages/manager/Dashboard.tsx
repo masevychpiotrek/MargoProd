@@ -340,30 +340,40 @@ function readStoredMonthlyTarget(year: string, month: string) {
   return window.localStorage.getItem(monthTargetKey(year, month)) ?? defaultMonthlyTarget(month)
 }
 
-function isWorkday(date: Date) {
+function isDefaultWorkday(date: Date) {
   const day = date.getDay()
   return day >= 1 && day <= 5
 }
 
-function workdaysOfMonth(year: string, month: string) {
+// Dni wolne/robocze ustawione recznie przez kierownika (tabela production_calendar_days)
+// nadpisuja domyslny podzial pon-pt robocze, sob-nd wolne.
+type CalendarOverrides = Map<string, boolean>
+
+function isWorkday(date: Date, overrides?: CalendarOverrides | null) {
+  return overrides?.get(iso(date)) ?? isDefaultWorkday(date)
+}
+
+function workdaysOfMonth(year: string, month: string, overrides?: CalendarOverrides | null) {
   const days: string[] = []
   const totalDays = new Date(Number(year), Number(month), 0).getDate()
   for (let day = 1; day <= totalDays; day += 1) {
     const date = new Date(Number(year), Number(month) - 1, day, 12)
-    if (isWorkday(date)) days.push(iso(date))
+    if (isWorkday(date, overrides)) days.push(iso(date))
   }
   return days
 }
 
-function calendarDaysOfMonth(year: string, month: string) {
-  const days: { date: string; label: string; workday: boolean }[] = []
+function calendarDaysOfMonth(year: string, month: string, overrides?: CalendarOverrides | null) {
+  const days: { date: string; label: string; workday: boolean; defaultWorkday: boolean; weekday: number }[] = []
   const totalDays = new Date(Number(year), Number(month), 0).getDate()
   for (let day = 1; day <= totalDays; day += 1) {
     const date = new Date(Number(year), Number(month) - 1, day, 12)
     days.push({
       date: iso(date),
       label: String(day).padStart(2, '0'),
-      workday: isWorkday(date)
+      workday: isWorkday(date, overrides),
+      defaultWorkday: isDefaultWorkday(date),
+      weekday: date.getDay()
     })
   }
   return days
@@ -491,6 +501,46 @@ export default function ManagerDashboard() {
     })()
     return () => { cancelled = true }
   }, [month, year])
+
+  // Kalendarz dni wolnych/roboczych miesiaca. null = brak tabeli (migracja 096
+  // nieuruchomiona) - wtedy liczymy jak dawniej pon-pt.
+  const [calendarOverrides, setCalendarOverrides] = useState<CalendarOverrides | null>(new Map())
+  const [calendarSaving, setCalendarSaving] = useState<string | null>(null)
+  const [calendarError, setCalendarError] = useState('')
+  const [calendarReload, setCalendarReload] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const { data, error } = await supabase
+        .from('production_calendar_days')
+        .select('day, is_workday')
+        .gte('day', startOfMonth(year, month))
+        .lte('day', endOfMonth(year, month))
+      if (cancelled) return
+      if (error) {
+        setCalendarOverrides(error.code === '42P01' || error.code === 'PGRST205' ? null : new Map())
+        if (error.code !== '42P01' && error.code !== 'PGRST205') setCalendarError(`Nie udało się wczytać dni wolnych: ${error.message}`)
+        return
+      }
+      setCalendarOverrides(new Map((data ?? []).map(row => [row.day as string, row.is_workday as boolean])))
+    })()
+    return () => { cancelled = true }
+  }, [month, year, calendarReload])
+
+  async function toggleCalendarDay(date: string, workday: boolean, defaultWorkday: boolean) {
+    if (!canEdit || calendarOverrides === null || calendarSaving) return
+    const next = !workday
+    setCalendarSaving(date)
+    setCalendarError('')
+    const { error } = next === defaultWorkday
+      ? await supabase.from('production_calendar_days').delete().eq('day', date)
+      : await supabase.from('production_calendar_days').upsert({
+          day: date, is_workday: next, updated_by: profile?.id ?? null, updated_at: new Date().toISOString()
+        })
+    if (error) setCalendarError(`Nie zapisano dnia ${date}: ${error.message}`)
+    setCalendarSaving(null)
+    setCalendarReload(value => value + 1)
+  }
 
   const machineNameById = useMemo(
     () => Object.fromEntries(machines.map(machine => [machine.id, machine.name])),
@@ -1339,8 +1389,8 @@ export default function ManagerDashboard() {
   }, [filteredReports, month, year])
 
   const monthlyPlan = useMemo(() => {
-    const workdays = workdaysOfMonth(year, month)
-    const calendarDays = calendarDaysOfMonth(year, month)
+    const workdays = workdaysOfMonth(year, month, calendarOverrides)
+    const calendarDays = calendarDaysOfMonth(year, month, calendarOverrides)
     const prev = previousMonth(year, month)
     const previousCalendarDays = calendarDaysOfMonth(prev.year, prev.month)
     const dailyPlan = workdays.length && monthlyTarget > 0 ? monthlyTarget / workdays.length : 0
@@ -1396,7 +1446,7 @@ export default function ManagerDashboard() {
       previousLabel: `${prev.month}.${prev.year}`,
       previousHasData
     }
-  }, [filteredReports, historyReports, month, monthlyTarget, year])
+  }, [calendarOverrides, filteredReports, historyReports, month, monthlyTarget, year])
 
   const monthlyLineChart = useMemo(() => ({
     labels: monthlyPlan.points.map(point => point.label),
@@ -1916,6 +1966,57 @@ export default function ManagerDashboard() {
                 <div className={cn('mt-1 font-mono text-lg font-black', item.color)}>{loading ? '...' : item.value}</div>
               </div>
             ))}
+          </div>
+          <div className="mt-4 rounded-xl border border-navy-700 bg-navy-900 p-4 sm:p-5">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <div className="text-sm font-bold text-white">
+                Dni robocze: {monthlyPlan.workdays.length}
+                {monthlyTarget > 0 && monthlyPlan.workdays.length > 0 && (
+                  <span className="ml-2 font-normal text-navy-400">· plan na dzień roboczy {monthlyPlan.dailyPlan.toLocaleString('pl-PL')} szt</span>
+                )}
+              </div>
+              <div className="text-xs text-navy-400">
+                {canEdit ? 'Kliknij dzień, aby oznaczyć go jako wolny albo roboczy (np. święto, pracująca sobota).' : 'Dni wolne ustala kierownik.'}
+              </div>
+            </div>
+            {calendarOverrides === null && (
+              <div className="mb-3 text-sm text-amber-300">Oznaczanie dni wolnych wymaga migracji 096_production_calendar_days.sql – do tego czasu liczone są dni pon–pt.</div>
+            )}
+            {calendarError && <div role="alert" className="mb-3 text-sm text-red-400">{calendarError}</div>}
+            <div className="grid max-w-2xl grid-cols-7 gap-1.5">
+              {['pn', 'wt', 'śr', 'cz', 'pt', 'sb', 'nd'].map(label => (
+                <div key={label} className="text-center text-xs text-navy-500">{label}</div>
+              ))}
+              {Array.from({ length: ((monthlyPlan.calendarDays[0]?.weekday ?? 1) + 6) % 7 }, (_, i) => <div key={`pad-${i}`} />)}
+              {monthlyPlan.calendarDays.map(day => {
+                const overridden = calendarOverrides?.has(day.date) ?? false
+                const clickable = canEdit && calendarOverrides !== null
+                return (
+                  <button
+                    key={day.date}
+                    type="button"
+                    disabled={!clickable || calendarSaving !== null}
+                    onClick={() => toggleCalendarDay(day.date, day.workday, day.defaultWorkday)}
+                    title={`${day.date}: ${day.workday ? 'dzień roboczy' : 'dzień wolny'}${overridden ? ' (zmieniony ręcznie)' : ''}`}
+                    className={cn(
+                      'relative rounded-lg py-2 text-sm font-bold transition',
+                      day.workday ? 'bg-sky-500/20 text-white' : 'bg-navy-800 text-navy-500 line-through',
+                      day.date === getProductionDate() && 'ring-2 ring-green-400',
+                      clickable ? 'cursor-pointer hover:bg-sky-500/40' : 'cursor-default',
+                      calendarSaving === day.date && 'opacity-50'
+                    )}
+                  >
+                    {Number(day.label)}
+                    {overridden && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-4 text-xs text-navy-400">
+              <span><span className="mr-1 inline-block h-3 w-3 rounded bg-sky-500/20 align-middle" />roboczy</span>
+              <span><span className="mr-1 inline-block h-3 w-3 rounded bg-navy-800 align-middle" />wolny</span>
+              <span><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400 align-middle" />zmieniony ręcznie</span>
+            </div>
           </div>
           <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(380px,0.8fr)]">
             <div className="min-w-0 rounded-xl border border-navy-700 bg-navy-900 p-4 sm:p-5">

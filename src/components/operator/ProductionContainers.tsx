@@ -198,7 +198,13 @@ export default function ProductionContainers({ job, machine, components, operato
       {info && <p className="text-sm text-emerald-300">{info}</p>}
 
       {containers.length > 0 && (
-        <div className="space-y-1.5 max-h-64 overflow-y-auto">
+        <details className="group rounded-lg border border-navy-700 px-3 py-2" aria-label="Wydrukowane etykiety">
+          <summary className="cursor-pointer select-none list-none flex items-center justify-between text-sm text-navy-300">
+            <span>Wydrukowane etykiety ({containers.length}) — ponowny wydruk</span>
+            <span className="text-xs text-navy-400 group-open:hidden">pokaż</span>
+            <span className="text-xs text-navy-400 hidden group-open:inline">ukryj</span>
+          </summary>
+        <div className="space-y-1.5 max-h-64 overflow-y-auto mt-2">
           {[...containers].reverse().map(c => (
             <div key={c.id} className="flex items-center justify-between gap-3 text-sm rounded-lg border border-navy-700 px-3 py-1.5">
               <span className="font-mono text-white">{c.series_number}</span>
@@ -212,6 +218,7 @@ export default function ProductionContainers({ job, machine, components, operato
             </div>
           ))}
         </div>
+        </details>
       )}
 
       <label className="label block text-xs">Obrót wydruku (zapamiętywany na tym komputerze)

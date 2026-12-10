@@ -693,6 +693,10 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
 
       {job && (!showStartForm || managerJobs) && (
         <>
+          {labelPrinting && <ProductionContainers job={job} machine={activeMachine} components={components}
+            operatorName={profile?.full_name ?? ''} locked={isLocked}
+            shift={activeShift} canReprintAll={profile?.role === 'manager' || profile?.role === 'admin'} />}
+
           <div className="card space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="card-title">Dane zlecenia</div>
@@ -795,8 +799,13 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
           </div>
 
           {history.length > 0 && (
-            <div className="card space-y-2">
-              <div className="card-title">Historia wymian</div>
+            <details className="card group" aria-label="Historia wymian">
+              <summary className="card-title cursor-pointer select-none list-none flex items-center justify-between">
+                <span>Historia wymian półfabrykatów ({history.length})</span>
+                <span className="text-xs font-normal text-navy-400 group-open:hidden">pokaż</span>
+                <span className="text-xs font-normal text-navy-400 hidden group-open:inline">ukryj</span>
+              </summary>
+              <div className="space-y-2 mt-3">
               {history.map(h => (
                 <div key={h.id} className="text-xs text-navy-300 border-b border-navy-800 pb-2 last:border-0">
                   {new Date(h.changed_at).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}{' '}
@@ -805,12 +814,9 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
                   {' '}· {historyOperatorName(h)}
                 </div>
               ))}
-            </div>
+              </div>
+            </details>
           )}
-
-          {labelPrinting && <ProductionContainers job={job} machine={activeMachine} components={components}
-            operatorName={profile?.full_name ?? ''} locked={isLocked}
-            shift={activeShift} canReprintAll={profile?.role === 'manager' || profile?.role === 'admin'} />}
 
           {confirmErrors.length > 0 && (
             <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 space-y-1">

@@ -165,6 +165,11 @@ test('after a new container the operator confirms the print; labels from another
   })
   await page.goto('/tests/jobs-by-manager.html')
   const operator = page.getByRole('region', { name: 'operator' })
+  await expect(operator.getByText('inna zmiana')).toBeHidden()   // lista wydrukowanych etykiet domyślnie zwinięta
+  const text = (await operator.innerText()).toUpperCase()
+  expect(text.indexOf('POJEMNIKI')).toBeLessThan(text.indexOf('DANE ZLECENIA'))   // etykiety nad danymi zlecenia
+  await operator.screenshot({ path: 'test-results/jobs-by-manager/operator-layout.png' })
+  await operator.getByText(/Wydrukowane etykiety \(1\)/).click()
   await expect(operator.getByText('41022', { exact: true }).last()).toBeVisible()
   await expect(operator.getByText('inna zmiana')).toBeVisible()
   await expect(operator.getByRole('button', { name: 'Drukuj ponownie' })).toHaveCount(0)
