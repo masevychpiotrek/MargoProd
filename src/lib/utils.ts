@@ -35,6 +35,14 @@ export const ROLE_LABELS: Record<string, string> = {
   syringe_operator: 'Operator linii strzykawkowych'
 }
 
+export const OPERATOR_BI_GEN1_LABEL = 'Operator BI GEN1'
+
+export function profileRoleLabel(profile: { role: string; operator_line?: string | null } | null | undefined): string {
+  if (!profile?.role) return ''
+  if (profile.role === 'operator' && profile.operator_line === 'bi') return OPERATOR_BI_GEN1_LABEL
+  return ROLE_LABELS[profile.role] ?? profile.role
+}
+
 export const SHIFT_HOURS: Record<ShiftType, number[]> = {
   I:   [6, 7, 8, 9, 10, 11, 12, 13],
   II:  [14, 15, 16, 17, 18, 19, 20, 21],

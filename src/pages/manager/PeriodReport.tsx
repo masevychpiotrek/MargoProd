@@ -1,4 +1,6 @@
 ﻿import { useEffect, useMemo, useState } from 'react'
+import LineSwitch, { useSelectedLine } from '@/components/shared/LineSwitch'
+import { LINE_LABELS, machineLine } from '@/lib/productionLines'
 import { Chart } from 'react-chartjs-2'
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, LineElement, PointElement, Tooltip, Legend, BarController, LineController } from 'chart.js'
 import { supabase } from '@/lib/supabase'
@@ -699,6 +701,7 @@ export default function ManagerPeriodReport() {
   const [to, setTo] = useState(defaultTo)
   const [month, setMonth] = useState(defaultTo.slice(0, 7))
   const [machines, setMachines] = useState<Machine[]>([])
+  const [line, setLine] = useSelectedLine()
   const [reports, setReports] = useState<ReportRow[]>([])
   const [shifts, setShifts] = useState<ShiftRow[]>([])
   const [failures, setFailures] = useState<FailureRow[]>([])
@@ -755,15 +758,18 @@ export default function ManagerPeriodReport() {
           .limit(500)
       ])
       if (!alive) return
-      if (!machineRes.error) setMachines((machineRes.data ?? []) as Machine[])
-      if (!reportRes.error) setReports((reportRes.data ?? []) as ReportRow[])
-      if (!shiftRes.error) setShifts((shiftRes.data ?? []) as ShiftRow[])
-      if (!failureRes.error) setFailures((failureRes.data ?? []) as FailureRow[])
+      // Tylko wybrana linia (IS PRO / Bezpieczna Igła).
+      const lineMachines = ((machineRes.data ?? []) as Machine[]).filter(m => machineLine(m) === line)
+      const ids = new Set(lineMachines.map(m => m.id))
+      if (!machineRes.error) setMachines(lineMachines)
+      if (!reportRes.error) setReports(((reportRes.data ?? []) as ReportRow[]).filter(r => ids.has(r.machine_id)))
+      if (!shiftRes.error) setShifts(((shiftRes.data ?? []) as ShiftRow[]).filter(r => ids.has(r.machine_id)))
+      if (!failureRes.error) setFailures(((failureRes.data ?? []) as FailureRow[]).filter(r => !r.machine_id || ids.has(r.machine_id)))
       setLoading(false)
     }
     load()
     return () => { alive = false }
-  }, [range.from, range.to])
+  }, [range.from, range.to, line])
 
   const machineLabel = useMemo(
     () => selectedMachineId === 'all'
@@ -947,10 +953,11 @@ export default function ManagerPeriodReport() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Raport zbiorczy</h1>
+          <h1 className="text-2xl font-bold text-white">Raport zbiorczy · {LINE_LABELS[line]}</h1>
           <p className="mt-1 text-navy-400">Raport tygodniowy, miesięczny albo za dowolny okres, oparty na danych i opisach operatorów.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <LineSwitch line={line} onChange={l => { setSelectedMachineId('all'); setLine(l) }} />
           <button
             onClick={copyAiExport}
             disabled={loading || !operatorIssues.length && !groups.length}

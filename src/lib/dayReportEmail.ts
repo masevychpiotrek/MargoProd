@@ -201,7 +201,7 @@ export function buildDayReportEmail(input: DayEmailInput): string {
 </tr></tbody></table>`
 
   // ─── Asortymenty ───────────────────────────────────────────────────────────
-  const assortmentHtml = runs.length ? `${section('Asortymenty i przezbrojenia', 'Na podstawie rejestru IS PRO: co było produkowane, jak długo i z jakim wynikiem.')}
+  const assortmentHtml = runs.length ? `${section('Asortymenty i przezbrojenia', 'Na podstawie rejestru asortymentów: co było produkowane, jak długo i z jakim wynikiem.')}
 <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;${F}">
 <thead><tr>
   <th align="left" ${TH()}>Automat</th><th align="center" ${TH()}>Zm.</th><th align="left" ${TH()}>Asortyment</th>

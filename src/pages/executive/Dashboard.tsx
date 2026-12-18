@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import LineSwitch, { useSelectedLine } from '@/components/shared/LineSwitch'
+import { LINE_LABELS, machineLine } from '@/lib/productionLines'
 import { useLocation } from 'react-router-dom'
 import { supabase, logAudit } from '@/lib/supabase'
 import { cn, compareProductionHours, efficiencyColor, getProductionDate } from '@/lib/utils'
@@ -144,6 +146,7 @@ export default function ExecutiveDashboard() {
   const today = getProductionDate()
   const defaultDate = addDays(today, -1)
   const [mode, setMode] = useState<Mode>('day')
+  const [line, setLine] = useSelectedLine()
   const [selectedDate, setSelectedDate] = useState(defaultDate)
   const [fromDate, setFromDate] = useState(addDays(defaultDate, -6))
   const [toDate, setToDate] = useState(defaultDate)
@@ -221,10 +224,13 @@ export default function ExecutiveDashboard() {
       if (mRes.error || rRes.error || sRes.error) {
         setError(mRes.error?.message || rRes.error?.message || sRes.error?.message || 'Blad ladowania danych.')
       } else {
-        setMachines((mRes.data ?? []) as Machine[])
-        setReports((rRes.data ?? []) as ReportWithShift[])
-        setShifts((sRes.data ?? []) as ShiftSummary[])
-        setFailures(fRes.error ? [] : (fRes.data ?? []) as FailureReport[])
+        // Tylko wybrana linia (IS PRO / Bezpieczna Igła).
+        const lineMachines = ((mRes.data ?? []) as Machine[]).filter(m => machineLine(m) === line)
+        const ids = new Set(lineMachines.map(m => m.id))
+        setMachines(lineMachines)
+        setReports(((rRes.data ?? []) as ReportWithShift[]).filter(r => ids.has(r.machine_id)))
+        setShifts(((sRes.data ?? []) as ShiftSummary[]).filter(r => ids.has(r.machine_id)))
+        setFailures(fRes.error ? [] : ((fRes.data ?? []) as FailureReport[]).filter(r => !r.machine_id || ids.has(r.machine_id)))
       }
       setLoading(false)
     }
@@ -238,7 +244,7 @@ export default function ExecutiveDashboard() {
       active = false
       supabase.removeChannel(channel)
     }
-  }, [range.from, range.to])
+  }, [range.from, range.to, line])
 
   const machineById = useMemo(
     () => Object.fromEntries(machines.map(machine => [machine.id, machine])),
@@ -785,7 +791,8 @@ export default function ExecutiveDashboard() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="text-xs font-bold uppercase tracking-widest text-brand">Raport zarządczy</div>
-          <h1 className="mt-1 text-3xl font-black text-white">Wynik produkcji i analiza odchyleń</h1>
+          <h1 className="mt-1 text-3xl font-black text-white">Wynik produkcji i analiza odchyleń · {LINE_LABELS[line]}</h1>
+          <LineSwitch line={line} onChange={setLine} className="mt-2" />
           <p className="mt-1 max-w-3xl text-sm text-navy-400">
             Cel, wykonanie, jakość, dostępność oraz wpływ zdarzeń technicznych w wybranym zakresie.
           </p>

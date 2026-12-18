@@ -1,4 +1,6 @@
 import { getLastCompletedProductionDate } from '@/lib/completedProductionDate'
+import LineSwitch, { useSelectedLine } from '@/components/shared/LineSwitch'
+import { LINE_LABELS, machineLine } from '@/lib/productionLines'
 import IsProDaySummary from '@/components/operator/IsProDaySummary'
 import { buildDayReportEmail, santaHatDataUrl, type DayNote, type MachineDayRow, type ShiftSummary } from '@/lib/dayReportEmail'
 import { issueEntries, assortmentRuns, changeoverStats, isChristmasSeason, isWeekend, type IssueEntry, type StatReport, type StatSegment, type StatChangeover } from '@/lib/dayReportStats'
@@ -639,6 +641,7 @@ export default function ManagerDayReport() {
   const canManageShiftEmail = profile?.role === 'manager' || profile?.role === 'admin'
 
   const [date, setDate] = useState(todayIso)
+  const [line, setLine] = useSelectedLine()
   const [machines, setMachines] = useState<Machine[]>([])
   const [reports, setReports] = useState<ReportWithContext[]>([])
   const [shiftSummaries, setShiftSummaries] = useState<ShiftWithSummary[]>([])
@@ -730,17 +733,20 @@ export default function ManagerDayReport() {
     if (mRes.error || rRes.error || sRes.error) {
       setError(mRes.error?.message || rRes.error?.message || 'Błąd ładowania')
     } else {
-      setMachines((mRes.data ?? []) as Machine[])
+      // Tylko maszyny wybranej linii (IS PRO / Bezpieczna Igła) i ich zmiany/wpisy.
+      const lineMachines = ((mRes.data ?? []) as Machine[]).filter(m => machineLine(m) === line)
+      const ids = new Set(lineMachines.map(m => m.id))
+      setMachines(lineMachines)
       setReports(
-        ((rRes.data ?? []) as ReportWithContext[]).sort((a, b) =>
+        ((rRes.data ?? []) as ReportWithContext[]).filter(r => ids.has(r.machine_id)).sort((a, b) =>
           a.machine_id.localeCompare(b.machine_id) ||
           compareProductionHours(a.hour_start, b.hour_start)
         )
       )
-      setShiftSummaries((sRes.data ?? []) as ShiftWithSummary[])
+      setShiftSummaries(((sRes.data ?? []) as ShiftWithSummary[]).filter(s => ids.has(s.machine_id)))
     }
     setLoading(false)
-  }, [date])
+  }, [date, line])
 
   useEffect(() => { load() }, [load])
 
@@ -1009,10 +1015,11 @@ export default function ManagerDayReport() {
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-white">Raport dnia</h1>
+            <h1 className="text-2xl font-bold text-white">Raport dnia · {LINE_LABELS[line]}</h1>
             <p className="text-navy-400 mt-1">Produkcja, odrzut i przebieg zmian w jednym widoku</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <LineSwitch line={line} onChange={setLine} />
             <button className="btn-secondary text-xs py-2 px-3" onClick={() => setDate(addDays(date, -1))}>← Poprzedni</button>
             <input className="input w-[170px]" type="date" value={date} onChange={e => setDate(e.target.value)} />
             <button className="btn-secondary text-xs py-2 px-3" onClick={() => setDate(addDays(date, 1))}>Następny →</button>
@@ -1053,7 +1060,7 @@ export default function ManagerDayReport() {
           ))}
         </div>
 
-        <IsProDaySummary date={date} />
+        <IsProDaySummary date={date} machineIds={machines.map(m => m.id)} />
         {/* Czasy zmian */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           {SHIFTS.map(shift => (

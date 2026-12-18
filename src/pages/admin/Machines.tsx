@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase, logAudit } from '@/lib/supabase'
 import type { Machine } from '@/types/database'
 import MachineLabelSettings from '@/components/admin/MachineLabelSettings'
+import { BI_LINE, LINE_LABELS, machineLine } from '@/lib/productionLines'
 
 export default function AdminMachines() {
   const [machines, setMachines] = useState<Machine[]>([])
@@ -51,7 +52,12 @@ export default function AdminMachines() {
   }
 
   const toggleActive = async (m: Machine) => {
-    await supabase.from('machines').update({ is_active: !m.is_active }).eq('id', m.id)
+    const bi = machineLine(m) === BI_LINE
+    if (bi && !window.confirm(m.is_active
+      ? `Zablokować ${m.name}? Operatorzy BI nie będą mogli rozpocząć na niej zmiany.`
+      : `Odblokować ${m.name}? Maszyna pojawi się u operatorów Bezpiecznej Igły i w raportach BI.`)) return
+    const { error } = await supabase.from('machines').update({ is_active: !m.is_active }).eq('id', m.id)
+    if (error) { setMsg('Błąd: ' + error.message); setTimeout(() => setMsg(''), 5000); return }
     await logAudit('config_change', 'machines', m.id, { name: m.name, is_active: m.is_active }, { name: m.name, is_active: !m.is_active })
     load()
   }
@@ -81,12 +87,12 @@ export default function AdminMachines() {
                     <span className="text-2xl">🤖</span>
                     <div>
                       <div className="font-bold text-white">{m.name}</div>
-                      <div className="text-xs text-navy-400 font-mono">{m.code}</div>
+                      <div className="text-xs text-navy-400 font-mono">{m.code} · <span className="font-sans font-bold text-brand">{LINE_LABELS[machineLine(m)]}</span></div>
                     </div>
                   </div>
                   <button onClick={() => toggleActive(m)}
                     className={m.is_active ? 'status-ok cursor-pointer' : 'status-alarm cursor-pointer'}>
-                    {m.is_active ? '✓ Aktywna' : '✕ Nieaktywna'}
+                    {m.is_active ? '✓ Aktywna' : machineLine(m) === BI_LINE ? '🔒 Zablokowana — odblokuj' : '✕ Nieaktywna'}
                   </button>
                 </div>
 
@@ -120,6 +126,7 @@ export default function AdminMachines() {
                   </div>
                 )}
 
+                {machineLine(m) !== BI_LINE && <>
                 <label className="flex items-start gap-3 border-t border-navy-800 pt-3 mt-4 cursor-pointer">
                   <input type="checkbox" checked={!!m.jobs_by_manager} onChange={() => toggleJobsByManager(m)} className="w-4 h-4 mt-0.5" />
                   <span>
@@ -129,6 +136,7 @@ export default function AdminMachines() {
                 </label>
 
                 <div className="mt-4"><MachineLabelSettings machineId={m.id} machineName={m.name} /></div>
+                </>}
               </div>
             )
           })}

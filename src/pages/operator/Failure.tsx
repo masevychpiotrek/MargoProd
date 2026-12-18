@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useShiftStore } from '@/stores/shiftStore'
 import { useAuthStore } from '@/stores/authStore'
+import { machineLine, profileLine } from '@/lib/productionLines'
 import { cn } from '@/lib/utils'
 import { compressImage } from '@/lib/imageCompression'
 import type { Machine, DowntimeCategory } from '@/types/database'
@@ -243,8 +244,8 @@ export default function OperatorFailure() {
 
   useEffect(() => {
     supabase.from('machines').select('*').eq('is_active', true).order('code')
-      .then(({ data }) => { if (data) setMachines(data as Machine[]) })
-  }, [])
+      .then(({ data }) => { if (data) setMachines((data as Machine[]).filter(m => machineLine(m) === profileLine(profile))) })
+  }, [profile?.operator_line])
 
   useEffect(() => {
     if (activeMachine?.id) setMachineId(activeMachine.id)

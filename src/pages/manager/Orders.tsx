@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { IS_PRO_LINE, machineLine } from '@/lib/productionLines'
 import { supabase, logAudit } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import type { Machine } from '@/types/database'
@@ -155,7 +156,7 @@ export default function ManagerOrders() {
 
     const orderList = (ordersRes.data ?? []) as Order[]
     setOrders(orderList)
-    setMachines((machinesRes.data ?? []) as Machine[])
+    setMachines(((machinesRes.data ?? []) as Machine[]).filter(m => machineLine(m) === IS_PRO_LINE))
     setSelected(current => current ? orderList.find(order => order.id === current.id) ?? current : current)
     setLoading(false)
   }

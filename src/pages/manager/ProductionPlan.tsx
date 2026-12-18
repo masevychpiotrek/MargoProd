@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { IS_PRO_LINE, machineLine } from '@/lib/productionLines'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 
@@ -95,8 +96,8 @@ export default function ProductionPlan() {
       if (active) setActivePlan(active)
       else if (plRes.data.length > 0) setActivePlan(plRes.data[0] as ProductionPlan)
     }
-    if (mRes.data) setMachines(mRes.data as Machine[])
-    if (aRes.data) setAssortments(aRes.data as Assortment[])
+    if (mRes.data) setMachines((mRes.data as (Machine & { line?: 'is_pro' | 'bi' })[]).filter(m => machineLine(m) === IS_PRO_LINE))
+    if (aRes.data) setAssortments((aRes.data as (Assortment & { line?: 'is_pro' | 'bi' })[]).filter(a => machineLine(a) === IS_PRO_LINE))
     setLoading(false)
   }
 

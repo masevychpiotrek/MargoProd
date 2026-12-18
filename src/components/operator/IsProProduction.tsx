@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useIsProProduction } from '@/hooks/useIsProProduction'
-import type { HourlyReport, Shift } from '@/types/database'
+import type { HourlyReport, ProductionLine, Shift } from '@/types/database'
+import { machineLine } from '@/lib/productionLines'
 import { getShiftStartAt, getShiftEndAt } from '@/lib/utils'
 import { overlapMilliseconds } from '@/lib/isProProduction'
 
@@ -24,8 +25,15 @@ export default function IsProProduction({ shift, reports, readOnly = false }: { 
   const [error, setError] = useState('')
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
-    if (!readOnly && !shift.ended_at) supabase.from('assortments').select('id,name').eq('is_active', true).order('sort_order')
-      .then(({ data, error }) => { if (error) setError('Nie udało się wczytać listy asortymentów.'); else setAssortments(data ?? []) })
+    if (!readOnly && !shift.ended_at) void Promise.all([
+      supabase.from('assortments').select('*').eq('is_active', true).order('sort_order'),
+      supabase.from('machines').select('*').eq('id', shift.machine_id).maybeSingle()
+    ]).then(([{ data, error }, machine]) => {
+      if (error) { setError('Nie udało się wczytać listy asortymentów.'); return }
+      // Tylko asortymenty linii tej maszyny (IS PRO / Bezpieczna Igła).
+      const line = machineLine(machine.data as { line?: ProductionLine } | null)
+      setAssortments(((data ?? []) as { id: string; name: string; line?: ProductionLine }[]).filter(a => machineLine(a) === line))
+    })
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [shift.id, shift.ended_at, readOnly])

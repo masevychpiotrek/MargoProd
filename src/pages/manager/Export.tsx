@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import LineSwitch, { useSelectedLine } from '@/components/shared/LineSwitch'
+import { LINE_LABELS, machineLine } from '@/lib/productionLines'
 import { supabase } from '@/lib/supabase'
 import { cn, compareProductionHours, efficiencyColor, getProductionDate } from '@/lib/utils'
 import { reportStationLabel, problemCategoryLabel, issueStatusLabel } from '@/lib/issueReports'
@@ -400,12 +402,14 @@ export default function ManagerExport() {
   const [exporting,  setExporting]  = useState(false)
   const [data,       setData]       = useState<ReportData | null>(null)
   const [machines,   setMachines]   = useState<Machine[]>([])
+  const [line, setLine] = useSelectedLine()
 
   useEffect(() => {
+    setSelMachine(''); setData(null)
     supabase.from('machines').select('*').eq('is_active', true).then(({ data }) => {
-      if (data) setMachines(data as Machine[])
+      if (data) setMachines((data as Machine[]).filter(m => machineLine(m) === line))
     })
-  }, [])
+  }, [line])
 
   const loadData = async () => {
     setLoading(true)
@@ -422,7 +426,8 @@ export default function ManagerExport() {
       if (shiftHours[selShift]) q = q.in('hour_start', shiftHours[selShift])
     }
     const { data: reports } = await q
-    setData({ reports: sortReportsByProductionDay((reports ?? []) as ExportReport[]), machines, dateFrom, dateTo })
+    const ids = new Set(machines.map(m => m.id))
+    setData({ reports: sortReportsByProductionDay(((reports ?? []) as ExportReport[]).filter(r => ids.has(r.machine_id))), machines, dateFrom, dateTo })
     setLoading(false)
   }
 
@@ -490,9 +495,12 @@ export default function ManagerExport() {
       `}</style>
 
       <div className="space-y-5 no-print">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Eksport raportów</h1>
-          <p className="text-navy-400 mt-1">Pobierz dane produkcyjne w formacie Excel lub PDF</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-white">Eksport raportów · {LINE_LABELS[line]}</h1>
+            <p className="text-navy-400 mt-1">Pobierz dane produkcyjne w formacie Excel lub PDF</p>
+          </div>
+          <LineSwitch line={line} onChange={setLine} />
         </div>
 
         {/* Filtry */}

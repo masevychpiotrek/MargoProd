@@ -79,10 +79,20 @@ test('administrator assigns and removes the second function', async ({ page }) =
   const select = page.getByRole('combobox', { name: 'Funkcje: Jan Testowy' })
   await select.selectOption('operator_manager')
   await expect(select).toHaveValue('operator_manager')
-  expect(api.patches[0]).toEqual({ role: 'operator', operator_manager_access: true })
+  expect(api.patches[0]).toEqual({ role: 'operator', operator_manager_access: true, operator_line: null })
   await select.selectOption('operator')
   await expect(select).toHaveValue('operator')
-  expect(api.patches[1]).toEqual({ role: 'operator', operator_manager_access: false })
+  expect(api.patches[1]).toEqual({ role: 'operator', operator_manager_access: false, operator_line: null })
+})
+
+test('administrator assigns Operator BI GEN1 as an operator account', async ({ page }) => {
+  const api = await mockApi(page, { initial: { role: 'admin', operator_manager_access: false } })
+  await page.goto('/tests/account-roles.html?path=/admin/users')
+  const select = page.getByRole('combobox', { name: 'Funkcje: Jan Testowy' })
+  await select.selectOption('operator_bi_gen1')
+  await expect(select).toHaveValue('operator_bi_gen1')
+  expect(api.patches[0]).toEqual({ role: 'operator', operator_manager_access: false, operator_line: 'bi' })
+  await expect(page.getByText('Funkcja Jan Testowy: Operator BI GEN1')).toBeVisible()
 })
 
 for (const mode of ['password', 'rfid']) {

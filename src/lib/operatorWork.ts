@@ -1,4 +1,4 @@
-export type WorkSource = 'IS PRO' | 'Automaty strzykawkowe'
+export type WorkSource = 'IS PRO' | 'Bezpieczna Igła' | 'Automaty strzykawkowe'
 type Person = { full_name: string } | null
 export type WorkShift = { id: string; machine_id: string; shift_date: string; shift_type: string; started_at: string; ended_at: string | null; operator_1_id: string; operator_2_id: string | null; operator_1?: Person; operator_2?: Person }
 export type WorkReport = { id: string; shift_id: string; machine_id: string; operator_id: string; report_date: string; good_count: number; reject_count: number; runtime_min: number | null; downtime_min: number | null; deleted_at?: string | null; operator?: Person }
@@ -10,7 +10,8 @@ export type WorkRow = {
 }
 const sum = (values: Array<number | null | undefined>) => values.length && values.every(v => v != null) ? values.reduce<number>((n, v) => n + Number(v), 0) : null
 
-export function buildOperatorWork(shifts: WorkShift[], reports: WorkReport[], sessions: WorkSession[], machines: Record<string, string>, syringeMachines: Record<string, string>): WorkRow[] {
+/** biMachineIds: maszyny linii Bezpieczna Igła — ich zmiany są osobnym źródłem, nie IS PRO. */
+export function buildOperatorWork(shifts: WorkShift[], reports: WorkReport[], sessions: WorkSession[], machines: Record<string, string>, syringeMachines: Record<string, string>, biMachineIds: ReadonlySet<string> = new Set()): WorkRow[] {
   const shiftById = new Map(shifts.map(s => [s.id, s]))
   const groups = new Map<string, WorkReport[]>()
   for (const r of reports) {
@@ -29,12 +30,13 @@ export function buildOperatorWork(shifts: WorkShift[], reports: WorkReport[], se
     const shiftId = key.slice(0, separator), operatorId = key.slice(separator + 1)
     const s = shiftById.get(shiftId), first = entries[0]
     const machineId = s?.machine_id ?? first.machine_id
-    rows.push({ id: `is:${key}`, source: 'IS PRO', operatorId,
+    const bi = biMachineIds.has(machineId)
+    rows.push({ id: `${bi ? 'bi' : 'is'}:${key}`, source: bi ? 'Bezpieczna Igła' : 'IS PRO', operatorId,
       operatorName: first?.operator?.full_name ?? (operatorId === s?.operator_1_id ? s.operator_1?.full_name : s?.operator_2?.full_name) ?? 'Nieznany operator',
       machineKey: `is:${machineId}`, machineName: machines[machineId] ?? 'Nieznana maszyna',
       date: s?.shift_date ?? first.report_date, shift: s?.shift_type ?? '—', startedAt: s?.started_at ?? null, endedAt: s?.ended_at ?? null,
       good: sum(entries.map(r => r.good_count)), reject: sum(entries.map(r => r.reject_count)), runtime: sum(entries.map(r => r.runtime_min)), downtime: sum(entries.map(r => r.downtime_min)),
-      reports: entries.length, product: 'IS PRO', status: !entries.length ? 'Brak wpisów' : !s ? 'Brak danych zmiany' : s.ended_at ? 'Zakończona' : 'W trakcie' })
+      reports: entries.length, product: bi ? 'Bezpieczna Igła' : 'IS PRO', status: !entries.length ? 'Brak wpisów' : !s ? 'Brak danych zmiany' : s.ended_at ? 'Zakończona' : 'W trakcie' })
   }
   for (const s of sessions) rows.push({ id: `sa:${s.id}`, source: 'Automaty strzykawkowe', operatorId: s.operator_id, operatorName: s.operator?.full_name ?? 'Nieznany operator',
     machineKey: `sa:${s.machine_id}`, machineName: syringeMachines[s.machine_id] ?? 'Nieznana maszyna', date: s.session_date, shift: s.shift_type,

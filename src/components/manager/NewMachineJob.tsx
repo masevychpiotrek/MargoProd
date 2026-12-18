@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { IS_PRO_LINE, machineLine } from '@/lib/productionLines'
 import { Plus } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { ASSORTMENTS, calculateQty } from '@/lib/productionJobs'
@@ -33,9 +34,10 @@ export default function NewMachineJob({ jobs, onCreated, onQueued }: {
 
   useEffect(() => {
     if (!open || machines.length) return
-    void supabase.from('machines').select('id, name, code, jobs_by_manager').eq('is_active', true).order('code')
+    void supabase.from('machines').select('*').eq('is_active', true).order('code')
       .then(({ data }) => {
-        const list = (data ?? []) as MachineOption[]
+        // Zlecenia i etykiety są tylko na IS PRO (Bezpieczna Igła bez składników).
+        const list = ((data ?? []) as (MachineOption & { line?: 'is_pro' | 'bi' })[]).filter(m => machineLine(m) === IS_PRO_LINE)
         setMachines(list)
         setMachineId(prev => prev || (list.find(m => m.jobs_by_manager) ?? list[0])?.id || '')
       })

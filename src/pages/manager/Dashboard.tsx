@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import LineSwitch, { useSelectedLine } from '@/components/shared/LineSwitch'
+import { machineLine } from '@/lib/productionLines'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { supabase, logAudit } from '@/lib/supabase'
 import { useClock } from '@/hooks/useClock'
@@ -434,6 +436,7 @@ export default function ManagerDashboard() {
   const productionDate = getProductionDate()
   const canEdit = profile?.role === 'manager' || profile?.role === 'admin'
   const [machines, setMachines] = useState<Machine[]>([])
+  const [line, setLine] = useSelectedLine()
   const [operators, setOperators] = useState<Pick<Profile, 'id' | 'full_name'>[]>([])
   const [activeShifts, setActiveShifts] = useState<ShiftWithContext[]>([])
   const [shiftSummaries, setShiftSummaries] = useState<ShiftWithContext[]>([])
@@ -576,7 +579,7 @@ export default function ManagerDashboard() {
       document.removeEventListener('visibilitychange', refreshOnFocus)
       channel.current?.unsubscribe()
     }
-  }, [activeTab, queryRange.from, queryRange.to])
+  }, [activeTab, queryRange.from, queryRange.to, line])
 
   const load = async () => {
     const requestId = ++loadRequestSeq.current
@@ -627,17 +630,20 @@ export default function ManagerDashboard() {
     }
 
     if (requestId !== loadRequestSeq.current) return
-    if (!mRes.error) setMachines((mRes.data ?? []) as Machine[])
+    // Wybrana linia (IS PRO / Bezpieczna Igła): maszyny tej linii i tylko ich zmiany/wpisy.
+    const lineIds = new Set(((mRes.data ?? []) as Machine[]).filter(m => machineLine(m) === line).map(m => m.id))
+    const onLine = <T extends { machine_id: string }>(rows: T[]) => rows.filter(r => lineIds.has(r.machine_id))
+    if (!mRes.error) setMachines(((mRes.data ?? []) as Machine[]).filter(m => lineIds.has(m.id)))
     if (!pRes.error) setOperators((pRes.data ?? []) as Pick<Profile, 'id' | 'full_name'>[])
     if (!activeRes.error) {
-      setActiveShifts(((activeRes.data ?? []) as ShiftWithContext[]).filter(s =>
+      setActiveShifts(onLine((activeRes.data ?? []) as ShiftWithContext[]).filter(s =>
         !isShiftPastAutoClose(s.shift_date, s.shift_type as ShiftType)
       ))
     }
-    if (!shiftRes.error) setShiftSummaries((shiftRes.data ?? []) as ShiftWithContext[])
+    if (!shiftRes.error) setShiftSummaries(onLine((shiftRes.data ?? []) as ShiftWithContext[]))
     if (activeTab === 'monthly') setMonthlyReportsError(Boolean(rRes.error))
-    if (!rRes.error || activeTab === 'monthly') setReports((rRes.data ?? []) as ReportWithContext[])
-    if (!historyRes.error) setHistoryReports((historyRes.data ?? []) as ReportWithContext[])
+    if (!rRes.error || activeTab === 'monthly') setReports(onLine((rRes.data ?? []) as ReportWithContext[]))
+    if (!historyRes.error) setHistoryReports(onLine((historyRes.data ?? []) as ReportWithContext[]))
     setLoading(false)
   }
 
@@ -1854,6 +1860,7 @@ export default function ManagerDashboard() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <LineSwitch line={line} onChange={l => { setMachineFilter('all'); setLine(l) }} />
           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-full">
             <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
             <span className="text-xs text-green-400 font-bold">LIVE</span>

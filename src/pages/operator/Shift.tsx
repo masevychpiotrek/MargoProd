@@ -5,6 +5,7 @@ import { useIsProProduction } from '@/hooks/useIsProProduction'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useShiftStore } from '@/stores/shiftStore'
 import { useAuthStore } from '@/stores/authStore'
+import { machineLine, profileLine } from '@/lib/productionLines'
 import { supabase, getMachines, getProfiles } from '@/lib/supabase'
 import { canEnterHourlyReport, cn, efficiencyColor, formatHourBlock, getReportEntryOpenAt, getShiftAutoCloseAt, getShiftDateForStart, getShiftStartAt, getShiftEndAt, getReportBlockEndAt, isShiftPastAutoClose, SHIFT_HOURS } from '@/lib/utils'
 import { TimeInput } from '@/components/shared/FormControls'
@@ -160,7 +161,8 @@ export default function OperatorShift() {
   const reportsRequestSeq = useRef(0)
 
   useEffect(() => {
-    getMachines().then(({ data }) => { if (data) setMachines(data as Machine[]) })
+    // Operator widzi tylko maszyny swojej linii (IS PRO albo Bezpieczna Igła).
+    getMachines().then(({ data }) => { if (data) setMachines((data as Machine[]).filter(m => machineLine(m) === profileLine(profile))) })
     getProfiles().then(({ data }) => {
       if (data) setOperators((data as Profile[]).filter(isSelectableOperator))
     })
@@ -1028,7 +1030,7 @@ export default function OperatorShift() {
           <label className="label">Operator Moduł 2 <span className="text-navy-500 font-normal normal-case">(opcjonalnie)</span></label>
           <select value={selectedOp2} onChange={e => setSelectedOp2(e.target.value)} className="input">
             <option value="">— Brak drugiego operatora —</option>
-            {operators.filter(o => isSelectableOperator(o) && o.id !== profile?.id).map(o => (
+            {operators.filter(o => isSelectableOperator(o) && o.id !== profile?.id && profileLine(o) === profileLine(profile)).map(o => (
               <option key={o.id} value={o.id}>{o.full_name}</option>
             ))}
           </select>

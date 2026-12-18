@@ -1,6 +1,9 @@
 // Auto-generated types — odzwierciedlają schemat bazy
 // Można aktualizować przez: npx supabase gen types typescript --project-id TWOJ_ID
 
+/** Linia produkcyjna maszyny / asortymentu (migracja 098). */
+export type ProductionLine = 'is_pro' | 'bi'
+
 export type UserRole = 'operator' | 'manager' | 'admin' | 'specialist' | 'viewer' | 'executive' | 'syringe_operator'
 export type ShiftType = 'I' | 'II' | 'III'
 export type ReportStatus = 'pending' | 'submitted' | 'approved' | 'rejected'
@@ -44,6 +47,8 @@ export interface Profile {
   full_name: string
   role: UserRole
   operator_manager_access?: boolean
+  /** 'bi' = operator linii Bezpieczna Igła (migracja 097); brak = operator IS PRO. */
+  operator_line?: 'bi' | null
   is_active: boolean
   must_change_password?: boolean
   rfid_uid?: string | null
@@ -65,6 +70,8 @@ export interface Machine {
   description: string | null
   /** Zlecenia na tym automacie zakłada tylko kierownik (migracja 090). */
   jobs_by_manager?: boolean
+  /** Linia produkcyjna; brak kolumny (przed migracją 098) = IS PRO. */
+  line?: ProductionLine
   created_at: string
   updated_at: string
   deleted_at: string | null

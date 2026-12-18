@@ -6,7 +6,7 @@ import { getProductionDate } from '@/lib/utils'
 
 const number = (value: number | null) => value == null ? '—' : value.toLocaleString('pl-PL', { maximumFractionDigits: 1 })
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
-const SOURCES: WorkSource[] = ['IS PRO', 'Automaty strzykawkowe']
+const SOURCES: WorkSource[] = ['IS PRO', 'Bezpieczna Igła', 'Automaty strzykawkowe']
 const th = 'text-left py-3 px-3 text-xs font-bold text-navy-400 whitespace-nowrap'
 const td = 'py-3 px-3 align-top'
 

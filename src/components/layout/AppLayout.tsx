@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/authStore'
 import { useShiftStore } from '@/stores/shiftStore'
 import { supabase } from '@/lib/supabase'
 import { useClock } from '@/hooks/useClock'
-import { cn, ROLE_LABELS } from '@/lib/utils'
+import { cn, profileRoleLabel } from '@/lib/utils'
 import { SYRINGE_RESET_EVENT, SYRINGE_RESET_STORAGE_KEY } from '@/lib/syringeApi'
 import { isShiftSettlementAssortment } from '@/lib/syringeSettlement'
 import { AlertProvider } from '@/features/notifications/AlertProvider'
@@ -59,6 +59,10 @@ const NAV_OPERATOR = [
   { to: '/tpm/report',       label: '── Zgłoś awarię TPM', icon: Icons.failure }
 ]
 
+// Operator Bezpiecznej Igły: ten sam panel co IS PRO, bez zleceń/etykiet (składniki) i bez TPM.
+const BI_HIDDEN = new Set(['/operator/production-jobs', '/tpm', '/tpm/checklist', '/tpm/report'])
+const NAV_OPERATOR_BI = NAV_OPERATOR.filter(item => !BI_HIDDEN.has(item.to))
+
 const NAV_MANAGER = [
   { to: '/manager',              label: 'Produkcja',        icon: Icons.live,    end: true },
   { to: '/manager/monthly',      label: 'Realizacja mies.', icon: Icons.plan },
@@ -75,6 +79,8 @@ const NAV_MANAGER = [
   { to: '/manager/shift-stat-photos', label: 'Statystyki zmianowe', icon: Icons.camera },
   { to: '/manager/complaints', label: 'Reklamacje wewnętrzne', icon: Icons.complaint },
   { to: '/manager/changes',   label: 'Zmiany i problemy', icon: Icons.failure },
+  { to: '/manager?line=bi',            label: '── Bezpieczna Igła', icon: Icons.machines },
+  { to: '/manager/day-report?line=bi', label: '── Raport dnia BI',  icon: Icons.report },
   { to: '/syringe/supervisor',   label: '── Strzykawki SA',  icon: Icons.machines },
   { to: '/syringe/reports',      label: '── Raport SA',      icon: Icons.report },
   { to: '/syringe/monthly',      label: '── Realizacja mies. SA', icon: Icons.plan },
@@ -104,6 +110,7 @@ const NAV_EXECUTIVE = [
   { to: '/executive/machines',   label: 'Automaty',         icon: Icons.machines },
   { to: '/executive/details',    label: 'Szczegoly',        icon: Icons.report },
   { to: '/executive/report',    label: 'Raport dnia',      icon: Icons.live },
+  { to: '/executive?line=bi',   label: 'Bezpieczna Igła',  icon: Icons.machines },
   { to: '/tpm/board',           label: 'TPM/PM IS PRO',    icon: Icons.machines },
   { to: '/tpm/pareto',          label: 'TPM Pareto',       icon: Icons.plan },
   { to: '/tpm/reports',         label: 'TPM raporty',      icon: Icons.report },
@@ -166,6 +173,7 @@ const NAV_ADMIN = [
 
 export default function AppLayout() {
   useTabletKeyboard()
+  const location = useLocation()
   const { profile, signOut, isLoading, refreshProfile, requestRoleChoice } = useAuthStore()
   const { activeShift, activeMachine, isLoading: shiftLoading, loadActiveShift } = useShiftStore()
   const testMode = useTestMode()
@@ -296,12 +304,14 @@ export default function AppLayout() {
   const syringeNavItems = syringeSettlementMode
     ? NAV_SYRINGE_OPERATOR.map(item => item.to === '/syringe/entry' ? { ...item, label: 'Rozlicz zmianę' } : item)
     : NAV_SYRINGE_OPERATOR
+  const biView = new URLSearchParams(location.search).get('line') === 'bi'
   const navItems = profile?.role === 'admin'            ? NAV_ADMIN
     : profile?.role === 'specialist'      ? NAV_SPECIALIST
     : profile?.role === 'manager'         ? NAV_MANAGER
     : profile?.role === 'executive'       ? NAV_EXECUTIVE
     : profile?.role === 'viewer'          ? NAV_VIEWER
     : profile?.role === 'syringe_operator' ? syringeNavItems
+    : profile?.operator_line === 'bi'     ? NAV_OPERATOR_BI
     : NAV_OPERATOR
   const visibleActiveShift = profile?.role === 'operator' &&
     !shiftLoading &&
@@ -423,7 +433,7 @@ export default function AppLayout() {
         <nav className="flex-1 py-3 px-2 overflow-y-auto min-h-0">
           {sidebarOpen && (
             <div className="text-xs font-bold text-navy-500 uppercase tracking-widest px-2 mb-2">
-              {profile?.role === 'admin' ? 'Administracja' : profile?.role === 'manager' ? 'Kierownik' : profile?.role === 'executive' ? 'Zarząd' : profile?.role === 'specialist' ? 'Specjalista' : profile?.role === 'viewer' ? 'Gość' : profile?.role === 'syringe_operator' ? 'Linie strzykawkowe' : 'Operator'}
+              {profile?.role === 'admin' ? 'Administracja' : profile?.role === 'manager' ? 'Kierownik' : profile?.role === 'executive' ? 'Zarząd' : profile?.role === 'specialist' ? 'Specjalista' : profile?.role === 'viewer' ? 'Gość' : profile?.role === 'syringe_operator' ? 'Linie strzykawkowe' : profile?.operator_line === 'bi' ? 'Operator BI GEN1' : 'Operator'}
             </div>
           )}
           {navItems.map(item => (
@@ -433,7 +443,8 @@ export default function AppLayout() {
               end={(item as { end?: boolean }).end}
               className={({ isActive }) => cn(
                 'flex items-center gap-3 px-3 py-2.5 rounded-xl mb-1 text-sm font-medium transition-all',
-                isActive
+                // Skróty BI (?line=bi) i zwykłe pozycje IS PRO dzielą ścieżkę — rozróżniamy po linii.
+                isActive && item.to.includes('line=bi') === biView
                   ? 'bg-brand/15 text-brand border border-brand/20'
                   : 'text-navy-300 hover:bg-navy-700 hover:text-white border border-transparent'
               )}
@@ -459,7 +470,7 @@ export default function AppLayout() {
             {sidebarOpen && (
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-semibold text-white truncate">{profile?.full_name}</div>
-                <div className="text-xs text-navy-400">{profile?.role ? ROLE_LABELS[profile.role] ?? profile.role : ''}</div>
+                <div className="text-xs text-navy-400">{profileRoleLabel(profile)}</div>
               </div>
             )}
           </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { IS_PRO_LINE, machineLine } from '@/lib/productionLines'
 import { ArrowDown, ArrowUp, Play, X, Factory, ListOrdered } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { ASSORTMENTS, calculateQty } from '@/lib/productionJobs'
@@ -43,12 +44,12 @@ export default function ProductionBoard({ jobs, refreshKey, onChanged, onOpenJob
 
   const refresh = async () => {
     const [m, q, s, c] = await Promise.all([
-      supabase.from('machines').select('id, name, code, jobs_by_manager').eq('is_active', true).order('code'),
+      supabase.from('machines').select('*').eq('is_active', true).order('code'),
       supabase.from('production_job_queue').select('*').order('position'),
       supabase.from('machine_label_settings').select('machine_id, enabled'),
       fetchContainerCounts(active.map(j => j.id))
     ])
-    setMachines((m.data ?? []) as BoardMachine[])
+    setMachines(((m.data ?? []) as (BoardMachine & { line?: 'is_pro' | 'bi' })[]).filter(m => machineLine(m) === IS_PRO_LINE))
     setQueueMissing(!!q.error)
     setQueue(q.error ? [] : (q.data ?? []) as ProductionJobQueueItem[])
     const on = new Set(((s.data ?? []) as { machine_id: string; enabled: boolean }[]).filter(x => x.enabled).map(x => x.machine_id))
