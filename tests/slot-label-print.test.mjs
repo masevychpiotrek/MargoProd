@@ -42,6 +42,7 @@ test('one 65 x 50 mm page per slot; every barcode decodes to PY-<machine>-<slot>
   assert.match(html, /@page \{ size: 65mm 50mm; margin: 0; \}/)
   assert.equal(html.match(/class="page"/g).length, 20)
   assert.ok(html.includes('EW/MA/03'), 'oznaczenie automatu jak na etykiecie wyrobu')
+  assert.equal(html.match(/<b>MargoLine<\/b>/g).length, 20, 'logo MargoLine na każdej etykiecie')
   const svgs = [...html.matchAll(/<div class="bc">(<svg[\s\S]*?<\/svg>)<\/div>/g)].map(m => m[1])
   assert.deepEqual(svgs.map(decodeBarcode), SCAN_SLOTS.map(s => `PY-A3-${String(s.slot).padStart(2, '0')}`))
   for (const svg of svgs) assert.ok(Number(svg.match(/width="([\d.]+)mm"/)[1]) <= 56, 'kod mieści się na etykiecie')

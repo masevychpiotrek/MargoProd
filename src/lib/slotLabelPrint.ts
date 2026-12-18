@@ -14,6 +14,12 @@ const NAME_WIDTH_MM = CONTENT_W - 5
 const BARCODE_MAX_MM = 56
 const BARCODE_HEIGHT_MM = 12
 
+// Logo MargoLine (sześciokąt jak na ekranie logowania), białe na czarnym pasku - drukarka termiczna drukuje tylko czerń.
+const MARGOLINE_LOGO = '<svg class="hex" viewBox="0 0 22 22" aria-hidden="true">'
+  + '<path d="M11 2 L19.5 7 L19.5 15 L11 20 L2.5 15 L2.5 7 Z" stroke="#fff" stroke-width="1.8" fill="none"/>'
+  + '<path d="M11 2 L11 20 M2.5 7 L19.5 15 M19.5 7 L2.5 15" stroke="#fff" stroke-width="0.8" opacity="0.45"/>'
+  + '<circle cx="11" cy="11" r="2.8" fill="#fff"/></svg>'
+
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
@@ -52,7 +58,8 @@ function slotLabelHtml(designation: string, machineCode: string, slot: ScanSlot)
   if (!barcode) throw new Error(`Kod ${code} nie mieści się na etykiecie.`)
   const kind = slot.isDren ? 'DREN' : `PÓŁFABRYKAT ${String(slot.slot).padStart(2, '0')}`
   return `<div class="label">
-  <header><b>${escapeHtml(designation)}</b><b>${kind}</b></header>
+  <header><span class="brand">${MARGOLINE_LOGO}<b>MargoLine</b></span><b>${escapeHtml(designation)}</b></header>
+  <div class="kind">${kind}</div>
   <div class="name" style="font-size:${slotNameFontMm(slotLabelName(slot))}mm">${escapeHtml(slotLabelName(slot)).replace('\n', '<br>')}</div>
   <div class="bc">${barcode}</div>
   <div class="code">${escapeHtml(code)}</div>
@@ -83,6 +90,9 @@ export function buildSlotLabelsHtml(
   .page:last-child { page-break-after: auto; break-after: auto; }
   .label { position: absolute; top: 0; left: 0; transform-origin: 0 0; transform: ${transform}; width: ${CONTENT_W}mm; height: ${CONTENT_H}mm; padding: 1.5mm 2mm; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
   header { width: 100%; display: flex; justify-content: space-between; align-items: center; background: #000; color: #fff; padding: 0 1.5mm; height: 6.5mm; flex: none; font-size: 9pt; }
+  .brand { display: flex; align-items: center; gap: 1.2mm; } .brand b { font-size: 10pt; letter-spacing: 0.15mm; }
+  .hex { width: 4.6mm; height: 4.6mm; display: block; }
+  .kind { flex: none; font-size: 7pt; font-weight: 800; letter-spacing: 0.4mm; margin-top: 0.6mm; }
   .name { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 800; line-height: 1.05; padding: 0.5mm 0; }
   .bc { flex: none; } .bc svg { display: block; fill: #000; }
   .code { flex: none; font-weight: 800; font-size: 10pt; letter-spacing: 0.3mm; margin-top: 0.4mm; }
