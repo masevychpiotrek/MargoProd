@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /** Motyw świąteczny aktywny od 1 grudnia do 6 stycznia. */
 export function isChristmasSeason(date = new Date()) {
@@ -41,7 +41,156 @@ export default function ChristmasTheme() {
   }, [season])
 
   if (!season) return null
-  return <Garland />
+  return (
+    <>
+      <Garland />
+      <Snowplow />
+    </>
+  )
+}
+
+/** Wywołanie ręczne (np. do testów): window.dispatchEvent(new Event(PLOW_EVENT)) */
+export const PLOW_EVENT = 'margoline-xmas-plow'
+
+const PLOW_SPEED = 110 // px/s
+const CAP_HEIGHT = 10
+const CORNER = 14
+
+type PlowRun = {
+  id: number
+  top: number
+  left: number
+  width: number
+  bg: string
+  reverse: boolean
+}
+
+function pickCard(): Omit<PlowRun, 'id' | 'reverse'> | null {
+  const toolbar = document.querySelector('.app-toolbar')?.getBoundingClientRect().bottom ?? 0
+  const cards = Array.from(document.querySelectorAll<HTMLElement>('.card')).filter(card => {
+    const r = card.getBoundingClientRect()
+    return r.width >= 220 && r.top > toolbar + 24 && r.top < window.innerHeight - 40
+  })
+  if (!cards.length) return null
+  const card = cards[Math.floor(Math.random() * cards.length)]
+  const r = card.getBoundingClientRect()
+  const cs = getComputedStyle(card)
+  const border = parseFloat(cs.borderTopWidth) || 0
+  return {
+    top: r.top + border,
+    left: r.left + CORNER,
+    width: r.width - CORNER * 2,
+    bg: cs.backgroundColor,
+  }
+}
+
+function Snowplow() {
+  const [run, setRun] = useState<PlowRun | null>(null)
+  const plowRef = useRef<HTMLDivElement>(null)
+  const coverRef = useRef<HTMLDivElement>(null)
+
+  // Losowe odpalanie co 25–70 s
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    let timer = 0
+    const start = () => {
+      if (document.hidden) return
+      const target = pickCard()
+      if (target) setRun({ ...target, id: Date.now(), reverse: Math.random() < 0.5 })
+    }
+    const schedule = (min: number, max: number) => {
+      timer = window.setTimeout(() => {
+        start()
+        schedule(25_000, 70_000)
+      }, min + Math.random() * (max - min))
+    }
+    schedule(8_000, 20_000)
+    window.addEventListener(PLOW_EVENT, start)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener(PLOW_EVENT, start)
+    }
+  }, [])
+
+  // Przejazd + odśnieżony pas, który po chwili znów zasypuje
+  useEffect(() => {
+    if (!run) return
+    const plow = plowRef.current
+    const cover = coverRef.current
+    if (!plow || !cover) return
+
+    const duration = (run.width / PLOW_SPEED) * 1000
+    const from = run.reverse ? run.width : 0
+    const to = run.reverse ? 0 : run.width
+    const plowAnim = plow.animate(
+      [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
+      { duration, easing: 'linear', fill: 'forwards' }
+    )
+    const coverAnim = cover.animate(
+      run.reverse
+        ? [{ clipPath: 'inset(0 0 0 100%)' }, { clipPath: 'inset(0 0 0 0)' }]
+        : [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
+      { duration, easing: 'linear', fill: 'forwards' }
+    )
+
+    let fadeTimer = 0
+    plowAnim.finished
+      .then(() => {
+        plow.style.opacity = '0'
+        fadeTimer = window.setTimeout(() => {
+          cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 4000, fill: 'forwards' })
+            .finished.then(() => setRun(null)).catch(() => {})
+        }, 15_000)
+      })
+      .catch(() => {})
+
+    // Strona się przewinęła/zmieniła – sprzątamy, żeby nic nie wisiało w powietrzu
+    const cancel = () => setRun(null)
+    window.addEventListener('scroll', cancel, { capture: true, passive: true })
+    window.addEventListener('resize', cancel)
+    return () => {
+      plowAnim.cancel()
+      coverAnim.cancel()
+      window.clearTimeout(fadeTimer)
+      window.removeEventListener('scroll', cancel, { capture: true })
+      window.removeEventListener('resize', cancel)
+    }
+  }, [run])
+
+  if (!run) return null
+
+  return (
+    <div key={run.id} className="xmas-plow-layer" aria-hidden="true">
+      <div
+        ref={coverRef}
+        className="xmas-plow-cleared"
+        style={{ top: run.top, left: run.left, width: run.width, height: CAP_HEIGHT, background: run.bg }}
+      />
+      <div
+        ref={plowRef}
+        className={`xmas-plow${run.reverse ? ' xmas-plow--reverse' : ''}`}
+        style={{ top: run.top + CAP_HEIGHT - 20, left: run.left - 17 }}
+      >
+        <span className="xmas-plow-spray">
+          <i /><i /><i /><i /><i />
+        </span>
+        <svg width="34" height="20" viewBox="0 0 34 20">
+          {/* kabina */}
+          <rect x="4" y="2" width="13" height="10" rx="2" fill="#dc2626" />
+          <rect x="7" y="4" width="8" height="5" rx="1" fill="#bae6fd" />
+          <rect x="9" y="0" width="4" height="2" rx="1" fill="#f59e0b" className="xmas-plow-beacon" />
+          {/* nadwozie */}
+          <rect x="1" y="9" width="24" height="6" rx="2" fill="#b91c1c" />
+          <rect x="1" y="9" width="24" height="1.5" fill="#ef4444" />
+          {/* lemiesz */}
+          <path d="M25 8 L30 6 Q34 11 31 17 L25 16 Z" fill="#94a3b8" stroke="#475569" strokeWidth="0.8" />
+          {/* koła */}
+          <circle cx="7" cy="16" r="3.2" fill="#0f172a" stroke="#64748b" strokeWidth="1" />
+          <circle cx="19" cy="16" r="3.2" fill="#0f172a" stroke="#64748b" strokeWidth="1" />
+        </svg>
+      </div>
+    </div>
+  )
 }
 
 /** Czapka Mikołaja – widoczna tylko w okresie świątecznym (klasa .xmas-hat). */
