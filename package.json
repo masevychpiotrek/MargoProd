@@ -17,7 +17,8 @@
     "test:messenger:ui": "playwright test --config tests/messenger.playwright.config.ts",
     "test:notifications:ui": "playwright test --config tests/notifications.playwright.config.ts",
     "test:scan": "node --test tests/semi-product-scan.test.mjs tests/semi-product-scanning-db.test.mjs tests/slot-label-print.test.mjs tests/dren-scanner.test.mjs",
-    "test:scan:ui": "playwright test --config tests/semi-product-scan.playwright.config.ts"
+    "test:scan:ui": "playwright test --config tests/semi-product-scan.playwright.config.ts",
+    "test:scan:camera": "playwright test --config tests/camera-scan.playwright.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.3.4",
@@ -37,6 +38,7 @@
     "@tanstack/react-query": "^5.28.0",
     "@tanstack/react-query-devtools": "^5.28.0",
     "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
     "chart.js": "^4.4.2",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.0",

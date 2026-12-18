@@ -36,6 +36,7 @@ function mount({ cameraError, pendingCamera, continuous } = {}) {
       if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null }
       if (name === 'lucide-react') return { X: () => null }
       if (name === '@zxing/browser') return { BrowserMultiFormatOneDReader: Reader }
+      if (name === '@zxing/library') return { NotFoundException: class NotFoundException extends Error {} }
       if (name === '@/lib/productionJobs') return { isPlausibleBatchNumber }
       if (name === '@/lib/barcodeOrientation') return { decodeBarcodeOrientations: (canvas, decode) => decode(canvas) }
       throw new Error(`Unexpected import: ${name}`)

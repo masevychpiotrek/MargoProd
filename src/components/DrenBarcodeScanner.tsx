@@ -49,14 +49,22 @@ export default function DrenBarcodeScanner({ label, onDetected, onClose, continu
         // Ciągła ostrość (jeśli aparat ją obsługuje) - etykieta trzymana blisko jest wtedy ostra.
         const [track] = stream.getVideoTracks?.() ?? []
         void track?.applyConstraints?.({ advanced: [{ focusMode: 'continuous' }] } as unknown as MediaTrackConstraints)?.catch(() => {})
+        const { NotFoundException } = await import('@zxing/library')
+        if (disposed) { stop(); return }
         class DrenReader extends BrowserMultiFormatOneDReader {
           decodeFromCanvas(canvas: HTMLCanvasElement) {
-            return decodeBarcodeOrientations(canvas, frame => super.decodeFromCanvas(frame))
+            try {
+              return decodeBarcodeOrientations(canvas, frame => super.decodeFromCanvas(frame))
+            } catch (cause) {
+              // Pętla aparatu w @zxing/browser kończy skanowanie przy każdym błędzie innym niż „nie znaleziono kodu”.
+              // Klatka bez kodu nie może zatrzymać aparatu, więc każdy błąd odczytu klatki = próbuj dalej.
+              throw cause instanceof NotFoundException ? cause : new NotFoundException()
+            }
           }
         }
-        // 3 = DecodeHintType.TRY_HARDER (@zxing/library): czytnik przeszukuje więcej linii obrazu - kod mniejszy w kadrze,
-        // lekko krzywy albo nieostry też zostanie odczytany.
-        const reader = new DrenReader(new Map([[3, true]]), {
+        // Bez podpowiedzi TRY_HARDER: biblioteka obraca wtedy klatkę własnym kodem, który w @zxing/browser 0.2.1 rzuca
+        // błąd i zatrzymywał aparat. Obrót o 90° (kod pionowy) robi decodeBarcodeOrientations.
+        const reader = new DrenReader(undefined, {
           delayBetweenScanAttempts: 150,
           delayBetweenScanSuccess: 500
         })
