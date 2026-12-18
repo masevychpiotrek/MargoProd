@@ -3,7 +3,7 @@ import type { User, Session } from '@supabase/supabase-js'
 import { supabase, logAudit } from '@/lib/supabase'
 import type { Profile, UserRole } from '@/types/database'
 import { clearLocalChatPush, disableChatPush } from '@/lib/chatPush'
-import { canChooseFunction, roleChoiceKey, roleChoiceState } from '@/lib/accountRoles'
+import { canChooseFunction, roleChoiceKey, roleChoiceState, type AccountFunction } from '@/lib/accountRoles'
 
 interface AuthState {
   user: User | null
@@ -13,7 +13,7 @@ interface AuthState {
   isInitialized: boolean
   roleChoiceRequired: boolean
   requestRoleChoice: () => void
-  selectFunction: (role: 'operator' | 'manager') => Promise<{ error: string | null }>
+  selectFunction: (role: AccountFunction) => Promise<{ error: string | null }>
   initialize: () => Promise<void>
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
   signInWithRfid: (rfidUid: string) => Promise<{ error: string | null; fullName?: string }>

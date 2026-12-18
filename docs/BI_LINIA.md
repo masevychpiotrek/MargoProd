@@ -25,7 +25,9 @@ Normę i nazwy zmienia się w Konfiguracji maszyn. Maszyny BI mają własne przy
 
 ## Raporty
 
-Produkcja, Raport dnia, Raport zbiorczy, Eksport i raport zarządu mają przełącznik **IS PRO / Bezpieczna Igła** (`?line=bi`). Domyślnie IS PRO. W „Operatorzy i wyniki” praca na BI jest osobnym źródłem „Bezpieczna Igła”. Zlecenia, plan produkcji i pulpit zleceń pokazują tylko IS PRO.
+Produkcja, Raport dnia, Raport zbiorczy, Eksport i raport zarządu mają przełącznik **IS PRO / Bezpieczna Igła** (`?line=bi`). Raport dnia ma dodatkowo opcję **Linie strzykawkowe** (`?line=sa`, tylko kierownik i admin) — zastąpiła osobną zakładkę „Raport SA” (`/syringe/reports` przekierowuje tutaj).
+
+Rola **Operator Linii Strzykawkowych - Kierownik** (migracja 100): `operator_manager_access = true` + `operator_line = 'sa'`; po zalogowaniu wybiera funkcję: operator linii strzykawkowych (`syringe_operator`) albo kierownik (`manager`). Domyślnie IS PRO. W „Operatorzy i wyniki” praca na BI jest osobnym źródłem „Bezpieczna Igła”. Zlecenia, plan produkcji i pulpit zleceń pokazują tylko IS PRO.
 
 ## Uruchomienie
 

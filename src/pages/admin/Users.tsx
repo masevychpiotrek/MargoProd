@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase, logAudit } from '@/lib/supabase'
-import { ROLE_LABELS, OPERATOR_BI_GEN1_LABEL, cn } from '@/lib/utils'
+import { ROLE_LABELS, OPERATOR_BI_GEN1_LABEL, SYRINGE_OPERATOR_MANAGER_LABEL, cn } from '@/lib/utils'
 import type { Profile, UserRole } from '@/types/database'
 import RFIDModal from '@/components/admin/RFIDModal'
 
@@ -13,11 +13,20 @@ function isValidEmail(value: string) {
 }
 
 const ROLES: UserRole[] = ['operator', 'syringe_operator', 'manager', 'specialist', 'viewer', 'executive', 'admin']
-type RoleOption = UserRole | 'operator_manager' | 'operator_bi_gen1'
+type RoleOption = UserRole | 'operator_manager' | 'operator_bi_gen1' | 'syringe_operator_manager'
 const roleOptionOf = (u: Profile): RoleOption =>
-  u.operator_manager_access ? 'operator_manager' : u.role === 'operator' && u.operator_line === 'bi' ? 'operator_bi_gen1' : u.role
+  u.operator_manager_access ? (u.operator_line === 'sa' ? 'syringe_operator_manager' : 'operator_manager')
+    : u.role === 'operator' && u.operator_line === 'bi' ? 'operator_bi_gen1' : u.role
 const roleOptionLabel = (option: RoleOption) =>
-  option === 'operator_manager' ? 'Operator i kierownik' : option === 'operator_bi_gen1' ? OPERATOR_BI_GEN1_LABEL : ROLE_LABELS[option]
+  option === 'operator_manager' ? 'Operator i kierownik' : option === 'operator_bi_gen1' ? OPERATOR_BI_GEN1_LABEL
+    : option === 'syringe_operator_manager' ? SYRINGE_OPERATOR_MANAGER_LABEL : ROLE_LABELS[option]
+/** Rola konta przy tworzeniu: funkcja operatorska (dla kont z dwiema funkcjami). */
+const accountRoleOf = (option: RoleOption): UserRole =>
+  option === 'operator_manager' || option === 'operator_bi_gen1' ? 'operator' : option === 'syringe_operator_manager' ? 'syringe_operator' : option
+/** Funkcja ustawiana przy zmianie: konto z dwiema funkcjami zachowuje aktywnego „kierownika”. */
+const nextRoleOf = (user: Profile, option: RoleOption): UserRole =>
+  (option === 'operator_manager' || option === 'syringe_operator_manager') && user.role === 'manager' ? 'manager' : accountRoleOf(option)
+const lineOf = (option: RoleOption) => option === 'operator_bi_gen1' ? 'bi' as const : option === 'syringe_operator_manager' ? 'sa' as const : null
 const OPERATORS = [
   'Marcel Pełczyński','Miłosz Pełczyński','Patryk Grelak','Damian Wiącek',
   'Agnieszka Kowalik','Kacper Wojciechowski','Michał Broniek','Szymon Jaślikowski',
@@ -78,8 +87,8 @@ export default function AdminUsers() {
     if (savingRole) return
     setSavingRole(user.id)
     setUserError('')
-    const role: UserRole = option === 'operator_manager' ? (user.role === 'manager' ? 'manager' : 'operator') : option === 'operator_bi_gen1' ? 'operator' : option
-    const payload = { role, operator_manager_access: option === 'operator_manager', operator_line: option === 'operator_bi_gen1' ? 'bi' as const : null }
+    const role = nextRoleOf(user, option)
+    const payload = { role, operator_manager_access: option === 'operator_manager' || option === 'syringe_operator_manager', operator_line: lineOf(option) }
     try {
       const { error } = await supabase.from('profiles').update(payload).eq('id', user.id)
       if (error) { setUserError(`Nie udało się zmienić funkcji: ${error.message}`); return }
@@ -130,7 +139,7 @@ export default function AdminUsers() {
     }
     setSaving(true)
     setUserError('')
-    const accountRole: UserRole = newRole === 'operator_manager' || newRole === 'operator_bi_gen1' ? 'operator' : newRole
+    const accountRole = accountRoleOf(newRole)
     const { data: createResult, error } = await supabase.functions.invoke<{ id?: string; error?: string }>('admin-create-user', {
       body: {
         email,
@@ -170,6 +179,10 @@ export default function AdminUsers() {
     if (newRole === 'operator_manager') {
       const { error: accessError } = await supabase.from('profiles').update({ operator_manager_access: true }).eq('id', createdId!)
       if (accessError) setUserError(`Konto zostało utworzone jako operator, ale nie udało się nadać funkcji kierownika: ${accessError.message}. Ustaw „Operator i kierownik” na liście użytkowników.`)
+    }
+    if (newRole === 'syringe_operator_manager') {
+      const { error: accessError } = await supabase.from('profiles').update({ operator_manager_access: true, operator_line: 'sa' }).eq('id', createdId!)
+      if (accessError) setUserError(`Konto zostało utworzone jako operator linii strzykawkowych, ale nie udało się nadać funkcji kierownika: ${accessError.message}. Ustaw „${SYRINGE_OPERATOR_MANAGER_LABEL}” na liście użytkowników.`)
     }
     if (newRole === 'operator_bi_gen1') {
       const { error: lineError } = await supabase.from('profiles').update({ operator_line: 'bi' }).eq('id', createdId!)
@@ -315,6 +328,7 @@ export default function AdminUsers() {
                       {ROLES.map(r => <option key={r} value={r} style={{ background: '#1a2d4a' }}>{ROLE_LABELS[r]}</option>)}
                       <option value="operator_bi_gen1" style={{ background: '#1a2d4a' }}>{OPERATOR_BI_GEN1_LABEL}</option>
                       <option value="operator_manager" style={{ background: '#1a2d4a' }}>Operator i kierownik</option>
+                      <option value="syringe_operator_manager" style={{ background: '#1a2d4a' }}>{SYRINGE_OPERATOR_MANAGER_LABEL}</option>
                     </select>
                     {u.operator_manager_access && <div className="text-xs text-navy-400 mt-1">Aktywna funkcja: {ROLE_LABELS[u.role]}</div>}
                   </td>
@@ -404,6 +418,7 @@ export default function AdminUsers() {
                   {ROLES.map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                   <option value="operator_bi_gen1">{OPERATOR_BI_GEN1_LABEL}</option>
                   <option value="operator_manager">Operator i kierownik</option>
+                  <option value="syringe_operator_manager">{SYRINGE_OPERATOR_MANAGER_LABEL}</option>
                 </select>
               </div>
               <div>

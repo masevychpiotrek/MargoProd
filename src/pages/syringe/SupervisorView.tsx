@@ -215,7 +215,7 @@ export default function SyringeSupervisorView() {
             Odświeżono: {new Date(dataUpdatedAt).toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
           </p>
         </div>
-        <button onClick={() => navigate('/syringe/reports')} className="btn-primary px-4 py-2">Raport SA</button>
+        <button onClick={() => navigate('/manager/day-report?line=sa')} className="btn-primary px-4 py-2">Raport dnia SA</button>
         <div className="flex gap-2 flex-wrap">
           <button
             onClick={() => setFilterStatus('')}

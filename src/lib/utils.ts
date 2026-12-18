@@ -36,6 +36,7 @@ export const ROLE_LABELS: Record<string, string> = {
 }
 
 export const OPERATOR_BI_GEN1_LABEL = 'Operator BI GEN1'
+export const SYRINGE_OPERATOR_MANAGER_LABEL = 'Operator Linii Strzykawkowych - Kierownik'
 
 export function profileRoleLabel(profile: { role: string; operator_line?: string | null } | null | undefined): string {
   if (!profile?.role) return ''

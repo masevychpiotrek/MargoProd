@@ -95,6 +95,24 @@ test('administrator assigns Operator BI GEN1 as an operator account', async ({ p
   await expect(page.getByText('Funkcja Jan Testowy: Operator BI GEN1')).toBeVisible()
 })
 
+test('administrator assigns Operator Linii Strzykawkowych - Kierownik', async ({ page }) => {
+  const api = await mockApi(page, { initial: { role: 'admin', operator_manager_access: false } })
+  await page.goto('/tests/account-roles.html?path=/admin/users')
+  const select = page.getByRole('combobox', { name: 'Funkcje: Jan Testowy' })
+  await select.selectOption('syringe_operator_manager')
+  await expect(select).toHaveValue('syringe_operator_manager')
+  expect(api.patches[0]).toEqual({ role: 'syringe_operator', operator_manager_access: true, operator_line: 'sa' })
+  await expect(page.getByText('Funkcja Jan Testowy: Operator Linii Strzykawkowych - Kierownik')).toBeVisible()
+})
+
+test('syringe line manager chooses between syringe operator and manager', async ({ page }) => {
+  await mockApi(page, { initial: { role: 'syringe_operator', operator_manager_access: true, operator_line: 'sa' } })
+  await page.goto('/tests/account-roles.html')
+  await expect(page.getByRole('heading', { name: 'Wybierz funkcję' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Operator linii strzykawkowych/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Kierownik/ })).toBeVisible()
+})
+
 for (const mode of ['password', 'rfid']) {
   test(`${mode} login leads to function selection`, async ({ page }) => {
     await mockApi(page, { signedOut: true })

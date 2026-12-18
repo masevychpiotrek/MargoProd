@@ -236,19 +236,20 @@ function SyringeExportReports({ embedded = false }: { embedded?: boolean }) {
   )
 }
 
-export default function SyringeReports() {
+/** embedded: wnętrze zakładki Raport dnia (przełącznik „Linie strzykawkowe”), bez własnego nagłówka. */
+export default function SyringeReports({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate()
   const [view, setView] = useState<'email' | 'export'>('email')
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      {!embedded && <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white">Raport SA — linie strzykawkowe</h1>
           <p className="text-navy-400 text-sm mt-1">Raport email i eksporty są teraz w jednym miejscu</p>
         </div>
         <button onClick={() => navigate('/syringe/supervisor')} className="btn-secondary px-4 py-2">← Panel nadzorczy</button>
-      </div>
+      </div>}
 
       <div className="rounded-2xl border border-navy-700 bg-navy-900 p-1 grid grid-cols-2 gap-1">
         <button

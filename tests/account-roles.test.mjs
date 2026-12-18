@@ -98,3 +98,53 @@ test('Operator BI GEN1 stays an operator account and only admins can set the mar
     assert.equal((await db.query('SELECT operator_line FROM profiles WHERE id = $1', [op])).rows[0].operator_line, null)
   } finally { await db.close() }
 })
+
+test('Operator Linii Strzykawkowych - Kierownik switches between syringe operator and manager only', async () => {
+  const db = new PGlite()
+  const admin = '00000000-0000-0000-0000-000000000001'
+  const sa = '00000000-0000-0000-0000-000000000002'
+  const isPro = '00000000-0000-0000-0000-000000000003'
+  try {
+    await db.exec(`
+      CREATE ROLE anon; CREATE ROLE authenticated;
+      CREATE SCHEMA auth;
+      CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      CREATE TYPE public.user_role AS ENUM ('operator', 'manager', 'admin', 'syringe_operator');
+      CREATE TABLE public.profiles(id uuid PRIMARY KEY, role user_role NOT NULL, full_name text, is_active boolean DEFAULT true, deleted_at timestamptz, updated_at timestamptz DEFAULT now(), must_change_password boolean DEFAULT false);
+      CREATE TABLE public.audit_logs(user_id uuid, action text, table_name text, record_id uuid, old_values jsonb, new_values jsonb);
+      CREATE FUNCTION public.current_user_role() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$ SELECT role::text FROM profiles WHERE id = auth.uid() AND is_active AND deleted_at IS NULL $$;
+      ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY own_read ON profiles FOR SELECT USING (id = auth.uid() OR current_user_role() = 'admin');
+      CREATE POLICY own_update ON profiles FOR UPDATE USING (id = auth.uid() OR current_user_role() = 'admin');
+      GRANT USAGE ON SCHEMA auth, public TO authenticated;
+      GRANT SELECT, UPDATE ON profiles TO authenticated;
+      INSERT INTO profiles(id, role) VALUES ('${admin}', 'admin'), ('${sa}', 'syringe_operator'), ('${isPro}', 'operator');
+    `)
+    for (const f of ['080_operator_manager_access.sql', '097_operator_bi_gen1.sql', '100_syringe_operator_manager.sql'])
+      await db.exec(await readFile(new URL(`../supabase/migrations/${f}`, import.meta.url), 'utf8'))
+    const as = async (actor, sql, args = []) => {
+      await db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [actor])
+      await db.exec('SET ROLE authenticated')
+      try { return await db.query(sql, args) } finally { await db.exec('RESET ROLE') }
+    }
+    const roleOf = async id => (await db.query('SELECT role FROM profiles WHERE id = $1', [id])).rows[0].role
+    // Without the 'sa' marker a syringe operator cannot hold both functions.
+    await assert.rejects(as(admin, 'UPDATE profiles SET operator_manager_access = true WHERE id = $1', [sa]), /operator_line_check/)
+    await assert.rejects(as(sa, "UPDATE profiles SET operator_manager_access = true, operator_line = 'sa' WHERE id = $1", [sa]), /administrator/)
+    await as(admin, "UPDATE profiles SET operator_manager_access = true, operator_line = 'sa' WHERE id = $1", [sa])
+    await assert.rejects(as(sa, "SELECT switch_operator_manager_role('operator')"), /Niedozwolona/)
+    await as(sa, "SELECT switch_operator_manager_role('manager')")
+    assert.equal(await roleOf(sa), 'manager')
+    await as(sa, "SELECT switch_operator_manager_role('syringe_operator')")
+    assert.equal(await roleOf(sa), 'syringe_operator')
+    // 'sa' marker needs both functions; BI marker stays IS PRO operator only.
+    await assert.rejects(as(admin, "UPDATE profiles SET operator_manager_access = false WHERE id = $1", [sa]), /operator_line_check/)
+    await assert.rejects(as(admin, "UPDATE profiles SET role = 'operator' WHERE id = $1", [sa]), /operator_line_check/)
+    // The IS PRO dual account keeps working as before and cannot become a syringe operator.
+    await as(admin, 'UPDATE profiles SET operator_manager_access = true WHERE id = $1', [isPro])
+    await assert.rejects(as(isPro, "SELECT switch_operator_manager_role('syringe_operator')"), /Niedozwolona/)
+    await as(isPro, "SELECT switch_operator_manager_role('manager')")
+    await as(isPro, "SELECT switch_operator_manager_role('operator')")
+    assert.equal(await roleOf(isPro), 'operator')
+  } finally { await db.close() }
+})

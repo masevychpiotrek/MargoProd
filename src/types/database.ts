@@ -47,8 +47,8 @@ export interface Profile {
   full_name: string
   role: UserRole
   operator_manager_access?: boolean
-  /** 'bi' = operator linii Bezpieczna Igła (migracja 097); brak = operator IS PRO. */
-  operator_line?: 'bi' | null
+  /** 'bi' = operator linii Bezpieczna Igła (migracja 097); 'sa' = Operator Linii Strzykawkowych - Kierownik (migracja 100); brak = operator IS PRO. */
+  operator_line?: 'bi' | 'sa' | null
   is_active: boolean
   must_change_password?: boolean
   rfid_uid?: string | null

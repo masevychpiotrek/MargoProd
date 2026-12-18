@@ -1,6 +1,7 @@
 import { getLastCompletedProductionDate } from '@/lib/completedProductionDate'
-import LineSwitch, { useSelectedLine } from '@/components/shared/LineSwitch'
-import { LINE_LABELS, machineLine } from '@/lib/productionLines'
+import LineSwitch, { useSelectedReportLine, SYRINGE_REPORT_LINE, type ReportLine } from '@/components/shared/LineSwitch'
+import { BI_LINE, IS_PRO_LINE, LINE_LABELS, machineLine } from '@/lib/productionLines'
+import SyringeReports from '@/pages/syringe/Reports'
 import IsProDaySummary from '@/components/operator/IsProDaySummary'
 import { buildDayReportEmail, santaHatDataUrl, type DayNote, type MachineDayRow, type ShiftSummary } from '@/lib/dayReportEmail'
 import { issueEntries, assortmentRuns, changeoverStats, isChristmasSeason, isWeekend, type IssueEntry, type StatReport, type StatSegment, type StatChangeover } from '@/lib/dayReportStats'
@@ -636,12 +637,40 @@ function UnmatchedActionItem({ item, numberedItems, canConfirm, onConfirm }: {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
+// Linie strzykawkowe (dawny „Raport SA”) — tylko kierownik i admin; gość widzi IS PRO / BI.
+function canSeeSyringeReport(role: string | undefined) {
+  return role === 'manager' || role === 'admin'
+}
+
+function reportLines(role: string | undefined): ReportLine[] {
+  return canSeeSyringeReport(role) ? [IS_PRO_LINE, BI_LINE, SYRINGE_REPORT_LINE] : [IS_PRO_LINE, BI_LINE]
+}
+
 export default function ManagerDayReport() {
+  const role = useAuthStore(s => s.profile?.role)
+  const [line, setLine] = useSelectedReportLine()
+  if (line !== SYRINGE_REPORT_LINE || !canSeeSyringeReport(role)) return <LineDayReport />
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Raport dnia · Linie strzykawkowe</h1>
+          <p className="text-navy-400 mt-1">Raport email i eksporty linii strzykawkowych</p>
+        </div>
+        <LineSwitch line={line} onChange={setLine} lines={reportLines(role)} />
+      </div>
+      <SyringeReports embedded />
+    </div>
+  )
+}
+
+function LineDayReport() {
   const { profile, user } = useAuthStore()
   const canManageShiftEmail = profile?.role === 'manager' || profile?.role === 'admin'
 
   const [date, setDate] = useState(todayIso)
-  const [line, setLine] = useSelectedLine()
+  const [reportLine, setLine] = useSelectedReportLine()
+  const line = reportLine === BI_LINE ? BI_LINE : IS_PRO_LINE
   const [machines, setMachines] = useState<Machine[]>([])
   const [reports, setReports] = useState<ReportWithContext[]>([])
   const [shiftSummaries, setShiftSummaries] = useState<ShiftWithSummary[]>([])
@@ -1019,7 +1048,7 @@ export default function ManagerDayReport() {
             <p className="text-navy-400 mt-1">Produkcja, odrzut i przebieg zmian w jednym widoku</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <LineSwitch line={line} onChange={setLine} />
+            <LineSwitch<ReportLine> line={line} onChange={setLine} lines={reportLines(profile?.role)} />
             <button className="btn-secondary text-xs py-2 px-3" onClick={() => setDate(addDays(date, -1))}>← Poprzedni</button>
             <input className="input w-[170px]" type="date" value={date} onChange={e => setDate(e.target.value)} />
             <button className="btn-secondary text-xs py-2 px-3" onClick={() => setDate(addDays(date, 1))}>Następny →</button>
