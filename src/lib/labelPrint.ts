@@ -166,10 +166,10 @@ export function code128Widths(text: string): number[] {
  * ostre. Strefa ciszy w SVG to `quiet` modułów - resztę zapewnia białe pole wokół kodu na etykiecie.
  * Zwraca null, gdy kod nie mieści się czytelnie w `maxWidthMm`.
  */
-export function code128Svg(text: string, maxWidthMm: number, heightMm: number, quiet = 10): string | null {
+export function code128Svg(text: string, maxWidthMm: number, heightMm: number, quiet = 10, maxDots = 3): string | null {
   const widths = code128Widths(text)
   const modules = widths.reduce((a, b) => a + b, 0) + quiet * 2
-  const dots = Math.min(3, Math.floor(maxWidthMm / (modules * DOT_MM)))
+  const dots = Math.min(maxDots, Math.floor(maxWidthMm / (modules * DOT_MM)))
   if (dots < 2) return null
   let x = quiet
   const bars: string[] = []

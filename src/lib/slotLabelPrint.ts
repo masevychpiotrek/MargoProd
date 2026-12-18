@@ -2,7 +2,7 @@
 // Drukowane raz (laminowane, naklejone przy stanowisku) przez okno druku przeglądarki → sterownik TSC 300 dpi.
 // W sterowniku TSC trzeba ustawić papier 65 x 50 mm i skalę 100 % (patrz docs/SKANOWANIE_POLFABRYKATOW.md).
 import { code128Svg, machineDesignation, printLabelHtml, type LabelRotation } from '@/lib/labelPrint'
-import { SCANNED_SLOTS, slotCode, type ScanSlot } from '@/lib/semiProductScan'
+import { SCANNED_SLOTS, slotBarcodeValue, slotCode, type ScanSlot } from '@/lib/semiProductScan'
 
 export const SLOT_LABEL_WIDTH_MM = 65
 export const SLOT_LABEL_HEIGHT_MM = 50
@@ -11,8 +11,10 @@ const SAFE_INSET_MM = 1
 const CONTENT_W = SLOT_LABEL_WIDTH_MM - SAFE_INSET_MM
 const CONTENT_H = SLOT_LABEL_HEIGHT_MM - SAFE_INSET_MM
 const NAME_WIDTH_MM = CONTENT_W - 5
-const BARCODE_MAX_MM = 56
-const BARCODE_HEIGHT_MM = 12
+const BARCODE_MAX_MM = 58
+const BARCODE_HEIGHT_MM = 14
+// Moduł do 5 punktów 300 dpi (0,42 mm) - grube kreski czyta aparat tabletu, nie tylko czytnik.
+const BARCODE_MAX_DOTS = 5
 
 // Logo MargoLine (sześciokąt jak na ekranie logowania), białe na czarnym pasku - drukarka termiczna drukuje tylko czerń.
 const MARGOLINE_LOGO = '<svg class="hex" viewBox="0 0 22 22" aria-hidden="true">'
@@ -54,7 +56,7 @@ export function slotLabelName(slot: ScanSlot): string {
 
 function slotLabelHtml(designation: string, machineCode: string, slot: ScanSlot): string {
   const code = slotCode(machineCode, slot.slot)
-  const barcode = code128Svg(code, BARCODE_MAX_MM, BARCODE_HEIGHT_MM)
+  const barcode = code128Svg(slotBarcodeValue(machineCode, slot.slot), BARCODE_MAX_MM, BARCODE_HEIGHT_MM, 10, BARCODE_MAX_DOTS)
   if (!barcode) throw new Error(`Kod ${code} nie mieści się na etykiecie.`)
   const kind = slot.isDren ? 'DREN' : `PÓŁFABRYKAT ${String(slot.slot).padStart(2, '0')}`
   return `<div class="label">

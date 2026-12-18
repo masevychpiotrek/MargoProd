@@ -38,13 +38,27 @@ export function slotCode(machineCode: string, slot: number): string {
   return `PY-${machineCode.trim().toUpperCase()}-${String(slot).padStart(2, '0')}`
 }
 
-export function looksLikeSlotCode(value: string): boolean {
-  return /^PY-/i.test(value.trim())
+/**
+ * Treść kodu kreskowego na etykiecie: bez myślników (PYA301), żeby kod był krótszy, a kreski grubsze - aparat tabletu
+ * czyta go wtedy z większej odległości. Pod kodem drukowany jest czytelny zapis PY-A3-01.
+ */
+export function slotBarcodeValue(machineCode: string, slot: number): string {
+  return `PY${machineCode.trim().toUpperCase()}${String(slot).padStart(2, '0')}`
 }
 
-/** Rozpoznaje kod etykiety miejsca; null = to nie jest poprawny kod miejsca. */
+const SLOT_CODE_DASHED = /^PY-([A-Z0-9]{1,8})-(\d{2})$/i
+// Zapis bez myślników: kod automatu zaczyna się od litery (A3, A4), dwie ostatnie cyfry to miejsce.
+const SLOT_CODE_COMPACT = /^PY([A-Z][A-Z0-9]{0,7})(\d{2})$/i
+
+export function looksLikeSlotCode(value: string): boolean {
+  const v = value.trim()
+  return /^PY-/i.test(v) || parseSlotCode(v) !== null
+}
+
+/** Rozpoznaje kod etykiety miejsca (PY-A3-01 albo PYA301); null = to nie jest poprawny kod miejsca. */
 export function parseSlotCode(value: string): { machineCode: string; slot: number; code: string } | null {
-  const match = /^PY-([A-Z0-9]{1,8})-(\d{2})$/i.exec(value.trim())
+  const v = value.trim()
+  const match = SLOT_CODE_DASHED.exec(v) ?? SLOT_CODE_COMPACT.exec(v)
   if (!match) return null
   const slot = Number(match[2])
   if (!scanSlot(slot)) return null

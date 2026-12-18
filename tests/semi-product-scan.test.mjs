@@ -9,7 +9,7 @@ const toModule = path => ts.transpileModule(fs.readFileSync(new URL(path, import
 const dataUrl = code => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`
 const jobs = dataUrl(toModule('../src/lib/productionJobs.ts'))
 const scan = await import(dataUrl(toModule('../src/lib/semiProductScan.ts').replace("'@/lib/productionJobs'", `'${jobs}'`)))
-const { reduceScan, parseSlotCode, slotCode, ScanBurstDetector, SCAN_SLOTS, SLOT_ARM_TIMEOUT_MS, isEditableTarget, scanSlotName } = scan
+const { reduceScan, parseSlotCode, slotCode, slotBarcodeValue, looksLikeSlotCode, ScanBurstDetector, SCAN_SLOTS, SLOT_ARM_TIMEOUT_MS, isEditableTarget, scanSlotName } = scan
 
 test('slot labels cover the 20 job positions in sort order', () => {
   assert.deepEqual(SCAN_SLOTS.map(s => s.slot), Array.from({ length: 20 }, (_, i) => i + 1))
@@ -18,12 +18,19 @@ test('slot labels cover the 20 job positions in sort order', () => {
   assert.deepEqual(parseSlotCode(' py-a3-13 '), { machineCode: 'A3', slot: 13, code: 'PY-A3-13' })
   assert.equal(parseSlotCode('PY-A3-21'), null)
   assert.equal(parseSlotCode('PY-A3-1'), null)
+  // Kod na etykiecie bez myślników (grubsze kreski) - ten sam wynik co zapis z myślnikami.
+  assert.equal(slotBarcodeValue('a3', 4), 'PYA304')
+  assert.deepEqual(parseSlotCode('pya304'), { machineCode: 'A3', slot: 4, code: 'PY-A3-04' })
+  assert.deepEqual(parseSlotCode('PYA3015'), { machineCode: 'A30', slot: 15, code: 'PY-A30-15' }, 'dwie ostatnie cyfry to zawsze miejsce')
+  assert.equal(parseSlotCode('PY1205'), null, 'kod automatu zaczyna się od litery')
+  assert.equal(looksLikeSlotCode('PY1205'), false, 'seria zaczynająca się od PY to nadal seria')
+  assert.equal(looksLikeSlotCode('PYA304'), true)
   assert.equal(scanSlotName(13), 'Dren · Stacja 1 — lewa')
   assert.equal(scanSlotName(1), 'Osłonka igły biorczej')
 })
 
 test('slot then batch applies to that slot and clears the selection', () => {
-  const first = reduceScan(null, 'PY-A3-04', 1000, 'A3')
+  const first = reduceScan(null, 'PYA304', 1000, 'A3')
   assert.deepEqual(first.action, { type: 'armed', slot: 4, code: 'PY-A3-04' })
   const second = reduceScan(first.armed, ' 2412-055 ', 2000, 'A3')
   assert.deepEqual(second.action, { type: 'apply', slot: 4, code: 'PY-A3-04', batch: '2412-055' })

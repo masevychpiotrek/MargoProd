@@ -46,12 +46,17 @@ export default function DrenBarcodeScanner({ label, onDetected, onClose, continu
           video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
         })
         if (disposed) { stop(); return }
+        // Ciągła ostrość (jeśli aparat ją obsługuje) - etykieta trzymana blisko jest wtedy ostra.
+        const [track] = stream.getVideoTracks?.() ?? []
+        void track?.applyConstraints?.({ advanced: [{ focusMode: 'continuous' }] } as unknown as MediaTrackConstraints)?.catch(() => {})
         class DrenReader extends BrowserMultiFormatOneDReader {
           decodeFromCanvas(canvas: HTMLCanvasElement) {
             return decodeBarcodeOrientations(canvas, frame => super.decodeFromCanvas(frame))
           }
         }
-        const reader = new DrenReader(undefined, {
+        // 3 = DecodeHintType.TRY_HARDER (@zxing/library): czytnik przeszukuje więcej linii obrazu - kod mniejszy w kadrze,
+        // lekko krzywy albo nieostry też zostanie odczytany.
+        const reader = new DrenReader(new Map([[3, true]]), {
           delayBetweenScanAttempts: 150,
           delayBetweenScanSuccess: 500
         })

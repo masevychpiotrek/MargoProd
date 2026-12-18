@@ -44,8 +44,14 @@ test('one 65 x 50 mm page per slot; every barcode decodes to PY-<machine>-<slot>
   assert.ok(html.includes('EW/MA/03'), 'oznaczenie automatu jak na etykiecie wyrobu')
   assert.equal(html.match(/<b>MargoLine<\/b>/g).length, 20, 'logo MargoLine na każdej etykiecie')
   const svgs = [...html.matchAll(/<div class="bc">(<svg[\s\S]*?<\/svg>)<\/div>/g)].map(m => m[1])
-  assert.deepEqual(svgs.map(decodeBarcode), SCAN_SLOTS.map(s => `PY-A3-${String(s.slot).padStart(2, '0')}`))
-  for (const svg of svgs) assert.ok(Number(svg.match(/width="([\d.]+)mm"/)[1]) <= 56, 'kod mieści się na etykiecie')
+  assert.deepEqual(svgs.map(decodeBarcode), SCAN_SLOTS.map(s => `PYA3${String(s.slot).padStart(2, '0')}`))
+  for (const svg of svgs) {
+    const widthMm = Number(svg.match(/width="([\d.]+)mm"/)[1])
+    const modules = Number(svg.match(/viewBox="0 0 (\d+) 1"/)[1])
+    assert.ok(widthMm <= 58, 'kod mieści się na etykiecie')
+    assert.ok(widthMm / modules >= 0.42, `kreska ≥ 0,42 mm, żeby czytał aparat tabletu (${(widthMm / modules).toFixed(3)} mm)`)
+  }
+  assert.ok(html.includes('>PY-A3-01<'), 'pod kodem czytelny zapis z myślnikami')
   assert.ok(html.includes('OSŁONKA ŁĄCZNIKA LUER LOCK'))
   assert.ok(html.includes('STACJA 4<br>PRAWA'), 'dren: stacja i strona w osobnych liniach')
   assert.equal((html.match(/>DREN</g) ?? []).length, 8)
