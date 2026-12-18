@@ -66,10 +66,26 @@ type PlowRun = {
 }
 
 function pickCard(): Omit<PlowRun, 'id' | 'reverse'> | null {
-  const toolbar = document.querySelector('.app-toolbar')?.getBoundingClientRect().bottom ?? 0
-  const cards = Array.from(document.querySelectorAll<HTMLElement>('.card')).filter(card => {
+  // Tylko w zalogowanej części aplikacji (nie na logowaniu / ekranach startowych)
+  const shell = document.querySelector('.app-shell')
+  if (!shell) return null
+  const toolbar = shell.querySelector('.app-toolbar')?.getBoundingClientRect().bottom ?? 0
+  const cards = Array.from(shell.querySelectorAll<HTMLElement>('.card')).filter(card => {
     const r = card.getBoundingClientRect()
-    return r.width >= 220 && r.top > toolbar + 24 && r.top < window.innerHeight - 40
+    if (r.width < 220 || r.width > window.innerWidth || r.height < 40) return false
+    if (r.top <= toolbar + 24 || r.top >= window.innerHeight - 40) return false
+    const cs = getComputedStyle(card)
+    // Karta musi faktycznie mieć śnieżną czapę i pełne (nieprzezroczyste) tło
+    if (!cs.backgroundImage.includes('svg')) return false
+    const alpha = cs.backgroundColor.match(/rgba?\([^)]*,\s*([\d.]+)\)/)
+    if (cs.backgroundColor === 'transparent' || (alpha && parseFloat(alpha[1]) < 0.85)) return false
+    // Górna krawędź karty musi być widoczna (nic jej nie przykrywa, nie jest ukryta)
+    const probeY = r.top + 4
+    for (const x of [r.left + r.width * 0.25, r.left + r.width * 0.5, r.left + r.width * 0.75]) {
+      const hit = document.elementFromPoint(x, probeY)
+      if (!hit || !card.contains(hit)) return false
+    }
+    return true
   })
   if (!cards.length) return null
   const card = cards[Math.floor(Math.random() * cards.length)]
