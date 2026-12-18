@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase, logAudit } from '@/lib/supabase'
 import type { Machine } from '@/types/database'
 import MachineLabelSettings from '@/components/admin/MachineLabelSettings'
+import MachineScanSettings from '@/components/admin/MachineScanSettings'
 import { BI_LINE, LINE_LABELS, machineLine } from '@/lib/productionLines'
 
 export default function AdminMachines() {
@@ -136,6 +137,7 @@ export default function AdminMachines() {
                 </label>
 
                 <div className="mt-4"><MachineLabelSettings machineId={m.id} machineName={m.name} /></div>
+                <div className="mt-4"><MachineScanSettings machineId={m.id} machineName={m.name} machineCode={m.code ?? ''} /></div>
                 </>}
               </div>
             )

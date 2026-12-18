@@ -15,7 +15,9 @@
     "test:syringe:ui": "playwright test --config tests/syringe.playwright.config.ts",
     "test:messenger": "node --test --test-isolation=none tests/messenger.test.mjs",
     "test:messenger:ui": "playwright test --config tests/messenger.playwright.config.ts",
-    "test:notifications:ui": "playwright test --config tests/notifications.playwright.config.ts"
+    "test:notifications:ui": "playwright test --config tests/notifications.playwright.config.ts",
+    "test:scan": "node --test tests/semi-product-scan.test.mjs tests/semi-product-scanning-db.test.mjs tests/slot-label-print.test.mjs tests/dren-scanner.test.mjs",
+    "test:scan:ui": "playwright test --config tests/semi-product-scan.playwright.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.3.4",

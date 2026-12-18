@@ -6,6 +6,7 @@ import type { AuditLog, Machine, Profile, Shift } from '@/types/database'
 import { usePresenceList, type PresenceUser } from '@/hooks/usePresence'
 import { useCallback } from 'react'
 import LabelPrintingFlagCard from '@/components/admin/LabelPrintingFlagCard'
+import SemiProductScanFlagCard from '@/components/admin/SemiProductScanFlagCard'
 
 interface Stats {
   users: number
@@ -249,6 +250,8 @@ export default function AdminDashboard() {
       </div>
 
       <LabelPrintingFlagCard />
+
+      <SemiProductScanFlagCard />
 
       <div className="card">
         <div className="card-header">

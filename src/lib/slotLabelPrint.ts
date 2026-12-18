@@ -1,0 +1,98 @@
+// Etykiety miejsc poka-yoke 65 x 50 mm (migracja 099): jedna etykieta na każde miejsce półfabrykatu / drenu automatu.
+// Drukowane raz (laminowane, naklejone przy stanowisku) przez okno druku przeglądarki → sterownik TSC 300 dpi.
+// W sterowniku TSC trzeba ustawić papier 65 x 50 mm i skalę 100 % (patrz docs/SKANOWANIE_POLFABRYKATOW.md).
+import { code128Svg, machineDesignation, printLabelHtml, type LabelRotation } from '@/lib/labelPrint'
+import { SCANNED_SLOTS, slotCode, type ScanSlot } from '@/lib/semiProductScan'
+
+export const SLOT_LABEL_WIDTH_MM = 65
+export const SLOT_LABEL_HEIGHT_MM = 50
+// Jak przy etykietach wyrobu: treść o 1 mm mniejsza od strony, żeby sterownik nie wysuwał pustej etykiety.
+const SAFE_INSET_MM = 1
+const CONTENT_W = SLOT_LABEL_WIDTH_MM - SAFE_INSET_MM
+const CONTENT_H = SLOT_LABEL_HEIGHT_MM - SAFE_INSET_MM
+const NAME_WIDTH_MM = CONTENT_W - 5
+const BARCODE_MAX_MM = 56
+const BARCODE_HEIGHT_MM = 12
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
+/**
+ * Największa czcionka (mm), przy której nazwa mieści się w dwóch liniach. Szerokość znaku pogrubionej wersalikowej
+ * czcionki bezszeryfowej ≈ 0,8 wysokości - z zapasem, żeby nazwa nigdy nie była ucięta. „\n” = wymuszony podział.
+ */
+export function slotNameFontMm(name: string): number {
+  const paragraphs = name.toUpperCase().split('\n').map(p => p.split(/\s+/).filter(Boolean))
+  for (let size = 6.5; size >= 3; size -= 0.25) {
+    const perLine = Math.floor(NAME_WIDTH_MM / (size * 0.8))
+    const lines: string[] = []
+    for (const words of paragraphs) {
+      let line = ''
+      for (const word of words) {
+        const next = line ? `${line} ${word}` : word
+        if (next.length <= perLine) line = next
+        else { if (line) lines.push(line); line = word }
+      }
+      if (line) lines.push(line)
+    }
+    if (lines.length <= 2 && lines.every(l => l.length <= perLine)) return size
+  }
+  return 3
+}
+
+/** Nazwa na etykiecie: przy drenie stacja w pierwszej linii, strona w drugiej („STACJA 1” / „LEWA”). */
+export function slotLabelName(slot: ScanSlot): string {
+  return (slot.isDren ? slot.label.replace(/\s+[—–-]\s+/, '\n') : slot.label).toUpperCase()
+}
+
+function slotLabelHtml(designation: string, machineCode: string, slot: ScanSlot): string {
+  const code = slotCode(machineCode, slot.slot)
+  const barcode = code128Svg(code, BARCODE_MAX_MM, BARCODE_HEIGHT_MM)
+  if (!barcode) throw new Error(`Kod ${code} nie mieści się na etykiecie.`)
+  const kind = slot.isDren ? 'DREN' : `PÓŁFABRYKAT ${String(slot.slot).padStart(2, '0')}`
+  return `<div class="label">
+  <header><b>${escapeHtml(designation)}</b><b>${kind}</b></header>
+  <div class="name" style="font-size:${slotNameFontMm(slotLabelName(slot))}mm">${escapeHtml(slotLabelName(slot)).replace('\n', '<br>')}</div>
+  <div class="bc">${barcode}</div>
+  <div class="code">${escapeHtml(code)}</div>
+  <footer>POKA-YOKE · skanuj najpierw miejsce, potem serię</footer>
+</div>`
+}
+
+/** Dokument HTML z etykietami miejsc automatu (domyślnie miejsca skanowane, bez pozycji wpisywanych ręcznie). */
+export function buildSlotLabelsHtml(
+  machineCode: string, machineName: string, rotation: LabelRotation = 0, slots: ScanSlot[] = SCANNED_SLOTS
+): string {
+  const code = machineCode.trim().toUpperCase()
+  if (!/^[A-Z0-9]{1,8}$/.test(code)) throw new Error('Automat nie ma kodu (np. A3) — uzupełnij go w Konfiguracji maszyn.')
+  const designation = machineDesignation(code, machineName)
+  const rotated = rotation !== 0
+  const pageW = rotated ? SLOT_LABEL_HEIGHT_MM : SLOT_LABEL_WIDTH_MM
+  const pageH = rotated ? SLOT_LABEL_WIDTH_MM : SLOT_LABEL_HEIGHT_MM
+  const transform = rotation === 90 ? `translateX(${CONTENT_H}mm) rotate(90deg)`
+    : rotation === 270 ? `translateY(${CONTENT_W}mm) rotate(-90deg)` : 'none'
+  const pages = slots.map(slot => `<div class="page">${slotLabelHtml(designation, code, slot)}</div>`)
+  return `<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Etykiety miejsc ${escapeHtml(designation)}</title>
+<style>
+  @page { size: ${pageW}mm ${pageH}mm; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #fff; color: #000; font-family: Arial, 'Segoe UI', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: ${pageW - SAFE_INSET_MM}mm; height: ${pageH - SAFE_INSET_MM}mm; overflow: hidden; position: relative; page-break-after: always; break-after: page; }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+  .label { position: absolute; top: 0; left: 0; transform-origin: 0 0; transform: ${transform}; width: ${CONTENT_W}mm; height: ${CONTENT_H}mm; padding: 1.5mm 2mm; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+  header { width: 100%; display: flex; justify-content: space-between; align-items: center; background: #000; color: #fff; padding: 0 1.5mm; height: 6.5mm; flex: none; font-size: 9pt; }
+  .name { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 800; line-height: 1.05; padding: 0.5mm 0; }
+  .bc { flex: none; } .bc svg { display: block; fill: #000; }
+  .code { flex: none; font-weight: 800; font-size: 10pt; letter-spacing: 0.3mm; margin-top: 0.4mm; }
+  footer { flex: none; font-size: 6pt; margin-top: 0.3mm; }
+  @media screen { body { background: #888; padding: 8mm; } .page { background: #fff; margin: 0 auto 6mm; } }
+</style></head><body>
+${pages.join('\n')}
+</body></html>`
+}
+
+export function printSlotLabels(machineCode: string, machineName: string, rotation: LabelRotation = 0, slots?: ScanSlot[]): Promise<void> {
+  return printLabelHtml(buildSlotLabelsHtml(machineCode, machineName, rotation, slots))
+}

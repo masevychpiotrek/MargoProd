@@ -834,6 +834,33 @@ export interface MachineLabelSettings {
   updated_by: string | null
 }
 
+/** Skanowanie półfabrykatów włączone na automacie (migracja 099). */
+export interface MachineScanSettings {
+  machine_id: string
+  enabled: boolean
+  updated_at: string
+  updated_by: string | null
+}
+
+/** Jeden skan półfabrykatu (etykieta miejsca + seria), migracja 099. */
+export interface ProductionJobScan {
+  id: string
+  machine_id: string
+  job_id: string | null
+  component_id: string | null
+  slot: number | null
+  slot_code: string | null
+  batch_number: string | null
+  previous_batch_number: string | null
+  result: 'saved' | 'exchanged' | 'unchanged' | 'error'
+  message: string | null
+  source: 'scanner' | 'camera'
+  scanned_at: string
+  scanned_by: string | null
+  acknowledged_at: string | null
+  acknowledged_by: string | null
+}
+
 /** Wynik production_label_status(): co operator widzi przed nadaniem pojemnika. */
 export interface ProductionLabelStatus {
   enabled: boolean

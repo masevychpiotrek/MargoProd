@@ -2,17 +2,21 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 import DrenBarcodeScanner from '@/components/DrenBarcodeScanner'
 import ProductionContainers from '@/components/operator/ProductionContainers'
+import SemiProductScanStation from '@/components/operator/SemiProductScanStation'
 import { useLabelPrinting } from '@/hooks/useLabelPrinting'
+import { useSemiProductScanning } from '@/hooks/useSemiProductScanning'
 import { useShiftStore } from '@/stores/shiftStore'
 import { useAuthStore } from '@/stores/authStore'
 import { supabase, logAudit } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import {
   ASSORTMENTS, calculateQty, ORDER_NUMBER_EDIT_MINUTES, orderNumberEditMinutesLeft,
-  isPlausibleBatchNumber, formatJobCopyText, formatDateTime,
+  isPlausibleBatchNumber, isManualEntryComponent, formatJobCopyText, formatDateTime,
   type AssortmentOption
 } from '@/lib/productionJobs'
 import type { ProductionJob, ProductionJobComponent, ProductionJobComponentHistory, ProductionJobQueueItem } from '@/types/database'
+
+const NO_SCAN_HIGHLIGHT: ReadonlySet<string> = new Set()
 
 type HistoryRow = ProductionJobComponentHistory & { changed_by_profile?: { full_name: string } | { full_name: string }[] | null }
 
@@ -26,10 +30,16 @@ function historyOperatorName(row: HistoryRow) {
 // nowy typ komponentu przy kazdym renderze rodzica i pole input traciloby fokus po
 // kazdym wpisanym znaku (trzeba by bylo klikac ponownie przed kazdym kolejnym znakiem).
 function ComponentRow({
-  component, isLocked, isEditing, value, saving, inputRef, error,
+  component, isLocked, isEditing, value, saving, inputRef, error, scanMode = false, manualEntry = false, highlighted = false,
   onValueChange, onSaveEntry, onStartWymiana, onCancelWymiana, onConfirmWymiana
 }: {
   component: ProductionJobComponent
+  /** Skanowanie z etykietą miejsca (migracja 099): pole ręczne tylko na żądanie, skan z panelu skanowania. */
+  scanMode?: boolean
+  /** W trybie skanowania ta pozycja jest na razie wpisywana ręcznie (MANUAL_ENTRY_COMPONENT_KEYS): pole widoczne od razu. */
+  manualEntry?: boolean
+  /** Pozycja ma niepotwierdzony skan - operator ma ją sprawdzić. */
+  highlighted?: boolean
   isLocked: boolean
   isEditing: boolean
   value: string
@@ -47,9 +57,12 @@ function ComponentRow({
   // Komputer (główny wskaźnik: mysz) = stanowisko z czytnikiem kodów działającym jak klawiatura: pole jest widoczne
   // od razu, czytnik wpisuje kod i Enter zapisuje; aparat jest tylko dodatkiem. Tablet/telefon (dotyk) = skan
   // aparatem jako główna akcja, ręczne pole ukryte pod linkiem „lub wpisz ręcznie”.
-  const [scannerStation] = useState(() => window.matchMedia('(pointer: fine)').matches)
+  const [pointerFine] = useState(() => window.matchMedia('(pointer: fine)').matches)
+  // W trybie skanowania z etykietą miejsca czytnik nie wpisuje do pola - pole ręczne jest schowane jak na tablecie.
+  const scannerStation = pointerFine && !scanMode
   const [manual, setManual] = useState(false)
-  const showInput = scannerStation || manual || !!value
+  const manualField = scanMode && manualEntry
+  const showInput = scannerStation || manualField || manual || !!value
   // Po zapisie / anulowaniu wymiany wracamy do widoku „skanuj” (pole ręczne znów ukryte).
   useEffect(() => { setManual(false) }, [hasValue, isEditing])
 
@@ -65,15 +78,25 @@ function ComponentRow({
   )
 
   return (
-    <div data-input-context className="rounded-xl bg-navy-900 border border-navy-700 px-4 py-3">
+    <div data-input-context className={cn('rounded-xl bg-navy-900 border px-4 py-3', highlighted ? 'border-amber-400 ring-1 ring-amber-400/60' : 'border-navy-700')}>
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0">
-          <div className="text-sm font-semibold text-white">{component.component_label}</div>
-          <div className="text-xs text-navy-500 mt-0.5">
-            {hasValue
-              ? <>Nr serii: <span className="font-mono text-navy-200">{component.batch_number}</span></>
-              : 'Brak wpisu'}
-            {component.entered_at && <span> · {new Date(component.entered_at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>}
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-sm font-semibold text-white">{component.component_label}</span>
+            {scanMode && (manualEntry
+              ? <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-300">✍️ wpis ręczny</span>
+              : <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg border border-violet-500/40 bg-violet-500/10 text-violet-300">📷 skan</span>)}
+          </div>
+          <div className="mt-1 flex items-center gap-2 flex-wrap">
+            {hasValue ? (
+              <span className={cn('font-mono text-xl font-bold tracking-wide', highlighted ? 'text-amber-300' : 'text-green-300')}>
+                {highlighted ? '🔔' : '✅'} {component.batch_number}
+              </span>
+            ) : (
+              <span className="text-sm font-semibold text-amber-300/90">⏳ Brak wpisu</span>
+            )}
+            {highlighted && <span className="text-xs font-semibold text-amber-300">do sprawdzenia</span>}
+            {component.entered_at && <span className="text-xs text-navy-500">🕒 {new Date(component.entered_at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>}
           </div>
         </div>
         <span className={cn(
@@ -87,7 +110,7 @@ function ComponentRow({
       {/* Wpis i wymiana dla każdego półfabrykatu (patrz scannerStation wyżej). */}
       {!isLocked && (!hasValue || isEditing) && (
         <div className="mt-3 space-y-2">
-          {!scannerStation && (
+          {!scannerStation && !scanMode && (
             <div className="flex flex-wrap items-center gap-2">
               {cameraButton}
               {isEditing && <button onClick={onCancelWymiana} disabled={saving} className="btn-secondary text-xs px-3 py-3">Anuluj</button>}
@@ -103,22 +126,27 @@ function ComponentRow({
                 aria-label={`${isEditing ? 'Nowy numer' : 'Numer'} serii: ${component.component_label}`}
                 placeholder={scannerStation
                   ? (isEditing ? 'Zeskanuj czytnikiem nową serię lub wpisz... (Enter = zapisz, Esc = anuluj)' : 'Zeskanuj czytnikiem lub wpisz... (Enter = zapisz)')
-                  : (isEditing ? 'Nowa seria / partia...' : 'Numer serii / partii...')}
+                  : scanMode
+                    ? (isEditing ? 'Wpisz nową serię... (Enter = zapisz, Esc = anuluj)' : 'Wpisz numer serii... (Enter = zapisz)')
+                    : (isEditing ? 'Nowa seria / partia...' : 'Numer serii / partii...')}
                 autoComplete="off" enterKeyHint="done"
                 autoFocus={(manual || (scannerStation && isEditing)) && !window.matchMedia('(any-pointer: coarse)').matches}
-                disabled={saving} className="input font-mono text-sm flex-1 min-w-[180px] disabled:opacity-40" />
+                disabled={saving} className={cn('input font-mono flex-1 min-w-[180px] disabled:opacity-40', scanMode ? 'text-base' : 'text-sm')} />
               <button onClick={isEditing ? onConfirmWymiana : onSaveEntry} disabled={saving || !value.trim()}
                 className="btn-primary text-xs px-4 py-2.5 disabled:opacity-40">
                 {saving ? 'Zapisywanie...' : isEditing ? 'Zatwierdź wymianę' : 'Zapisz serię'}
               </button>
               {scannerStation && cameraButton}
-              {scannerStation && isEditing && <button onClick={onCancelWymiana} disabled={saving} className="btn-secondary text-xs px-3 py-2.5">Anuluj</button>}
+              {(scannerStation || scanMode) && isEditing && <button onClick={onCancelWymiana} disabled={saving} className="btn-secondary text-xs px-3 py-2.5">Anuluj</button>}
             </div>
           ) : (
-            <button onClick={() => setManual(true)} disabled={saving}
-              className="text-xs text-navy-400 hover:text-white underline disabled:opacity-40">
-              lub wpisz ręcznie
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button onClick={() => setManual(true)} disabled={saving}
+                className="text-xs text-navy-400 hover:text-white underline disabled:opacity-40">
+                {scanMode ? 'wpisz ręcznie' : 'lub wpisz ręcznie'}
+              </button>
+              {scanMode && isEditing && <button onClick={onCancelWymiana} disabled={saving} className="text-xs text-navy-400 hover:text-white underline disabled:opacity-40">Anuluj wymianę</button>}
+            </div>
           )}
         </div>
       )}
@@ -177,6 +205,8 @@ export default function OperatorProductionOrders() {
   const { profile } = useAuthStore()
   // Pojemniki / etykiety: globalny przełącznik admina (087) + etykiety włączone na tym automacie (088).
   const labelPrinting = useLabelPrinting(activeMachine?.id)
+  // Skanowanie półfabrykatów z etykietą miejsca: przełącznik admina + włączenie na automacie (migracja 099).
+  const scanning = useSemiProductScanning(activeMachine?.id)
 
   const [job, setJob] = useState<ProductionJob | null>(null)
   const [components, setComponents] = useState<ProductionJobComponent[]>([])
@@ -219,6 +249,8 @@ export default function OperatorProductionOrders() {
   const [nextQueued, setNextQueued] = useState<ProductionJobQueueItem | null>(null)
   const [queueStarting, setQueueStarting] = useState(false)
   const [queueError, setQueueError] = useState('')
+  // Pozycje z niepotwierdzonymi skanami (podświetlone, operator ma je sprawdzić).
+  const [scanHighlight, setScanHighlight] = useState<ReadonlySet<string>>(NO_SCAN_HIGHLIGHT)
 
   // Rejestr pol wpisu (tylko pierwszy wpis, nie wymiana) do automatycznego
   // przenoszenia fokusu na kolejna pusta pozycje po zapisie - operator wpisuje
@@ -264,7 +296,7 @@ export default function OperatorProductionOrders() {
   // Po wejsciu na strone z juz rozpoczetym zleceniem, ustaw fokus od razu na
   // pierwsza pusta pozycje - operator moze zaczac wpisywac bez klikania.
   useEffect(() => {
-    if (loading || !job || window.matchMedia('(any-pointer: coarse)').matches) return
+    if (loading || !job || scanning || window.matchMedia('(any-pointer: coarse)').matches) return
     const firstEmpty = [...components].sort((a, b) => a.sort_order - b.sort_order).find(c => !c.batch_number)
     if (firstEmpty) requestAnimationFrame(() => inputRefs.current[firstEmpty.id]?.focus())
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -364,6 +396,10 @@ export default function OperatorProductionOrders() {
       const next = components.filter(c => c.sort_order > component.sort_order && !c.batch_number)
         .sort((a, b) => a.sort_order - b.sort_order)[0]
       if (window.matchMedia('(any-pointer: coarse)').matches) {
+        const focused = document.activeElement
+        if (focused instanceof HTMLInputElement) focused.blur()
+      } else if (scanning) {
+        // Fokus nie zostaje w polu - kolejny skan czytnika trafia do panelu skanowania, nie do pola.
         const focused = document.activeElement
         if (focused instanceof HTMLInputElement) focused.blur()
       } else if (next) requestAnimationFrame(() => inputRefs.current[next.id]?.focus())
@@ -566,6 +602,9 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
       value={entryValues[component.id] ?? ''}
       error={entryError?.id === component.id ? entryError.message : undefined}
       saving={savingKey === component.id}
+      scanMode={scanning}
+      manualEntry={isManualEntryComponent(component.component_key)}
+      highlighted={scanHighlight.has(component.id)}
       inputRef={el => { inputRefs.current[component.id] = el }}
       onValueChange={v => setEntryValues(prev => ({ ...prev, [component.id]: v }))}
       onSaveEntry={() => handleSaveEntry(component)}
@@ -767,6 +806,11 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
             </div>
           </div>
 
+          {scanning && (
+            <SemiProductScanStation machineId={activeMachine.id} machineCode={activeMachine.code}
+              onSaved={() => { void load(true) }} onPendingComponents={setScanHighlight} />
+          )}
+
           <div className="card space-y-3">
             <div className="flex items-center justify-between">
               <div className="card-title">Półfabrykaty</div>
@@ -792,7 +836,7 @@ To poprawia literówkę - NIE rozpoczyna nowego zlecenia. Jeśli zaczynasz nowe 
                 {drenFilled}/{drenComponents.length}
               </span>
             </div>
-            {!isLocked && <p className="text-sm text-navy-400">Wybierz stację i zeskanuj kod kreskowy z etykiety drenu lub wpisz numer serii ręcznie, jeśli etykieta nie ma kodu.</p>}
+            {!isLocked && !scanning && <p className="text-sm text-navy-400">Wybierz stację i zeskanuj kod kreskowy z etykiety drenu lub wpisz numer serii ręcznie, jeśli etykieta nie ma kodu.</p>}
             <div className="space-y-2">
               {drenComponents.map(renderComponentRow)}
             </div>

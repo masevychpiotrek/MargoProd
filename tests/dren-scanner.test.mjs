@@ -14,7 +14,7 @@ const domain = ts.transpileModule(fs.readFileSync(new URL('../src/lib/production
 const { isPlausibleBatchNumber } = await import(`data:text/javascript;base64,${Buffer.from(domain).toString('base64')}`)
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-function mount({ cameraError, pendingCamera } = {}) {
+function mount({ cameraError, pendingCamera, continuous } = {}) {
   let cleanup, decode, stopped = 0, controlStops = 0, detected = [], closed = 0
   const states = []
   const listeners = new Map()
@@ -52,7 +52,7 @@ function mount({ cameraError, pendingCamera } = {}) {
       removeEventListener: name => listeners.delete(name)
     }
   })
-  exports.default({ label: 'Stacja 1', onDetected: value => detected.push(value), onClose: () => closed++ })
+  exports.default({ label: 'Stacja 1', onDetected: value => detected.push(value), onClose: () => closed++, continuous })
   return {
     unmount: () => cleanup(),
     scan: value => decode({ getText: () => value }, undefined, controls),
@@ -116,4 +116,18 @@ test('camera permission denial displays an actionable message', async () => {
   await tick()
   assert.ok(scanner.states.some(value => typeof value === 'string' && value.includes('Zezwól na używanie kamery')))
   scanner.unmount()
+})
+
+test('continuous mode keeps the camera on, reports slot codes and batches, and skips the same code for a moment', async () => {
+  const scanner = mount({ continuous: true })
+  await tick()
+  scanner.scan('PY-A3-13')
+  scanner.scan('PY-A3-13')
+  scanner.scan(' DR-5501 ')
+  scanner.scan('LOT\n1')
+  assert.deepEqual(scanner.detected, ['PY-A3-13', 'DR-5501'])
+  assert.equal(scanner.stopped, 0)
+  assert.equal(scanner.controlStops, 0)
+  scanner.unmount()
+  assert.ok(scanner.stopped > 0)
 })

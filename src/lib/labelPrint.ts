@@ -388,7 +388,11 @@ export function printJobLabels(
   job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count,
   rotation: LabelRotation = 0, containers: LabelContainer[] = []
 ): Promise<void> {
-  const html = buildJobLabelsHtml(job, components, from, to, rotation, containers)
+  return printLabelHtml(buildJobLabelsHtml(job, components, from, to, rotation, containers))
+}
+
+/** Drukuje gotowy dokument HTML etykiet przez ukryty iframe (okno druku przeglądarki → sterownik TSC). */
+export function printLabelHtml(html: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe')
     frame.setAttribute('aria-hidden', 'true')

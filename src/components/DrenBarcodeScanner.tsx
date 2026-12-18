@@ -1,24 +1,31 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { IScannerControls } from '@zxing/browser'
 import { isPlausibleBatchNumber } from '@/lib/productionJobs'
 import { decodeBarcodeOrientations } from '@/lib/barcodeOrientation'
 
-export default function DrenBarcodeScanner({ label, onDetected, onClose }: {
+// continuous = skanowanie poka-yoke (migracja 099): aparat zostaje włączony, każdy odczytany kod (etykieta miejsca
+// albo seria) trafia do onDetected; ten sam kod jest pomijany przez 2,5 s, żeby jedna etykieta nie liczyła się kilka razy.
+export default function DrenBarcodeScanner({ label, onDetected, onClose, continuous = false, hint, children }: {
   label: string
   onDetected: (value: string) => void
   onClose: () => void
+  continuous?: boolean
+  hint?: string
+  children?: ReactNode
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const callbacks = useRef({ onDetected, onClose })
-  callbacks.current = { onDetected, onClose }
+  const callbacks = useRef({ onDetected, onClose, continuous })
+  callbacks.current = { onDetected, onClose, continuous }
 
   useEffect(() => {
     let disposed = false
     let detected = false
+    let lastValue = ''
+    let lastAt = 0
     let stream: MediaStream | undefined
     let controls: IScannerControls | undefined
     const stop = () => {
@@ -51,6 +58,15 @@ export default function DrenBarcodeScanner({ label, onDetected, onClose }: {
         controls = await reader.decodeFromStream(stream, videoRef.current!, (result, _error, scannerControls) => {
           if (!result || disposed || detected) return
           const value = result.getText().trim()
+          if (callbacks.current.continuous) {
+            if (!value || /[\r\n\x00-\x1f]/.test(value)) return
+            const now = Date.now()
+            if (value === lastValue && now - lastAt < 2500) return
+            lastValue = value
+            lastAt = now
+            callbacks.current.onDetected(value)
+            return
+          }
           if (!isPlausibleBatchNumber(value) || /[\r\n\x00-\x1f]/.test(value)) {
             setError('Kod nie zawiera poprawnego numeru serii. Zeskanuj etykietę ponownie.')
             return
@@ -95,13 +111,14 @@ export default function DrenBarcodeScanner({ label, onDetected, onClose }: {
           <h2 id="dren-scanner-title" className="text-lg font-bold text-white">Skanuj kod — {label}</h2>
           <button onClick={onClose} aria-label="Zamknij skaner" className="btn-secondary p-2" autoFocus><X size={20} /></button>
         </div>
-        <p className="text-sm text-navy-300">Skieruj aparat na kod kreskowy z numerem serii. Po odczycie sprawdź numer i zatwierdź zapis.</p>
+        <p className="text-sm text-navy-300">{hint ?? 'Skieruj aparat na kod kreskowy z numerem serii. Po odczycie sprawdź numer i zatwierdź zapis.'}</p>
         <video ref={videoRef} muted autoPlay playsInline className="w-full rounded-xl bg-black aspect-video object-contain" />
         {!ready && !error && <p role="status" className="text-sm text-navy-300">Uruchamianie aparatu...</p>}
         {ready && !error && <p role="status" className="text-sm text-navy-300">Umieść cały kod w kadrze, pozostaw jasny margines po obu stronach i przytrzymaj telefon nieruchomo. Kod może być poziomo lub pionowo.</p>}
         {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+        {children}
         {error && <button onClick={() => setAttempt(value => value + 1)} className="btn-primary w-full">Spróbuj ponownie</button>}
-        <button onClick={onClose} className="btn-secondary w-full">Anuluj skanowanie</button>
+        <button onClick={onClose} className="btn-secondary w-full">{continuous ? 'Zakończ skanowanie' : 'Anuluj skanowanie'}</button>
       </div>
     </div>
   )

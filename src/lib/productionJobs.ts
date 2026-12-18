@@ -66,6 +66,19 @@ export const STANDARD_COMPONENTS: ComponentDefinition[] = [
   { key: 'rozpuszczalnik',             label: 'Rozpuszczalnik',             sort_order: 12 }
 ]
 
+/**
+ * Półfabrykaty, które przy skanowaniu z etykietą miejsca (migracja 099) operator nadal wpisuje ręcznie - ich etykiety
+ * nie mają jeszcze kodu. Na ekranie zlecenia mają stałe pole wpisu; etykiety miejsc dla nich nie są drukowane
+ * domyślnie. Gdy dostaną kody, wystarczy usunąć je z tej listy.
+ */
+export const MANUAL_ENTRY_COMPONENT_KEYS: readonly string[] = [
+  'tasma_zabezpieczajaca', 'filtr_powietrza', 'filtr_plynu', 'rozpuszczalnik'
+]
+
+export function isManualEntryComponent(key: string): boolean {
+  return MANUAL_ENTRY_COMPONENT_KEYS.includes(key)
+}
+
 export const DREN_COMPONENTS: ComponentDefinition[] = [
   { key: 'dren_st1_lewa',  label: 'Stacja 1 — lewa',  sort_order: 13 },
   { key: 'dren_st1_prawa', label: 'Stacja 1 — prawa', sort_order: 14 },

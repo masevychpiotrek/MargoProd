@@ -21,6 +21,7 @@ function mount(fail=false, starting=false) {
   if(name==='@/lib/productionJobs')return lib
   if(name==='@/lib/utils')return {cn:(...args)=>args.join(' ')}
   if(name==='@/hooks/useLabelPrinting')return {useLabelPrinting:()=>false}
+  if(name==='@/hooks/useSemiProductScanning')return {useSemiProductScanning:()=>false}
   return {}
  },requestAnimationFrame:()=>{},window:{matchMedia:()=>({matches:false})}})
  const render=()=>{cursor=0;tree=exports.default();return tree}
