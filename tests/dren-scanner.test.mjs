@@ -35,10 +35,10 @@ function mount({ cameraError, pendingCamera, continuous } = {}) {
       }
       if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null }
       if (name === 'lucide-react') return { X: () => null }
-      if (name === '@zxing/browser') return { BrowserMultiFormatOneDReader: Reader }
-      if (name === '@zxing/library') return { NotFoundException: class NotFoundException extends Error {} }
+      if (name === '@zxing/browser') return { BrowserMultiFormatOneDReader: Reader, HTMLCanvasElementLuminanceSource: class {} }
+      if (name === '@zxing/library') return { NotFoundException: class NotFoundException extends Error {}, DecodeHintType: { TRY_HARDER: 3 }, BinaryBitmap: class {}, HybridBinarizer: class {} }
       if (name === '@/lib/productionJobs') return { isPlausibleBatchNumber }
-      if (name === '@/lib/barcodeOrientation') return { decodeBarcodeOrientations: (canvas, decode) => decode(canvas) }
+      if (name === '@/lib/barcodeOrientation') return { AIM_AREA: 0.6, decodeBarcodeOrientations: (canvas, decode) => decode(canvas) }
       throw new Error(`Unexpected import: ${name}`)
     },
     window: { isSecureContext: true },
