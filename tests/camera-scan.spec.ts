@@ -39,6 +39,20 @@ for (const name of ['old-h-8', 'old-v-8'] as const) {
   })
 }
 
+// Etykiety miejsc z kodem QR (domyślne od wersji z QR): każdy kąt, także 45° i do góry nogami, i z daleka (3 px na mm, pod kątem 30°).
+for (const name of ['qr-0', 'qr-90', 'qr-180', 'qr-45', 'qr-far'] as const) {
+  test(`camera reads a QR slot label (${name})`, async () => {
+    const browser = await chromium.launch({
+      channel: 'msedge',
+      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${frames(name)}`],
+    })
+    const page = await browser.newPage()
+    await page.goto('http://127.0.0.1:4181/tests/camera-scan.html')
+    await expect.poll(() => page.evaluate(() => (window as unknown as { detected: string[] }).detected), { timeout: 15000 }).toContain('PY-A3-01')
+    await browser.close()
+  })
+}
+
 test('camera keeps scanning after frames without any code', async () => {
   const browser = await chromium.launch({
     channel: 'msedge',
@@ -72,6 +86,6 @@ test('uses the system barcode reader when the browser has one (Android Chrome) a
   })
   await page.goto('http://127.0.0.1:4181/tests/camera-scan.html')
   await expect.poll(() => page.evaluate(() => (window as unknown as { detected: string[] }).detected), { timeout: 10000 }).toEqual(['PY-A3-01', 'PYA302'])
-  expect(await page.evaluate(() => (window as unknown as { formats: string[] }).formats)).toEqual(['code_128', 'ean_13'])
+  expect(await page.evaluate(() => (window as unknown as { formats: string[] }).formats)).toEqual(['code_128', 'ean_13', 'qr_code'])
   await browser.close()
 })

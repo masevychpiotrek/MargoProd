@@ -3,7 +3,7 @@ import { Printer, ScanLine } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { LABEL_ROTATIONS, loadLabelRotation, saveLabelRotation, type LabelRotation } from '@/lib/labelPrint'
 import { SCANNED_SLOTS, SCAN_SLOTS, scanSlotName, slotCode } from '@/lib/semiProductScan'
-import { printSlotLabels } from '@/lib/slotLabelPrint'
+import { printSlotLabels, type SlotLabelCodeType } from '@/lib/slotLabelPrint'
 
 type State = { state: 'loading' } | { state: 'missing' } | { state: 'ready'; enabled: boolean }
 
@@ -18,6 +18,7 @@ export default function MachineScanSettings({ machineId, machineName, machineCod
   const [error, setError] = useState('')
   const [slot, setSlot] = useState('all')
   const [rotation, setRotation] = useState<LabelRotation>(() => loadLabelRotation())
+  const [codeType, setCodeType] = useState<SlotLabelCodeType>('qr')
 
   const load = async () => {
     const { data: row, error: readError } = await supabase.from('machine_scan_settings').select('enabled').eq('machine_id', machineId).maybeSingle()
@@ -48,7 +49,7 @@ export default function MachineScanSettings({ machineId, machineName, machineCod
     setError('')
     try {
       saveLabelRotation(rotation)
-      await printSlotLabels(machineCode, machineName, rotation, slot === 'all' ? undefined : SCAN_SLOTS.filter(s => String(s.slot) === slot))
+      await printSlotLabels(machineCode, machineName, rotation, slot === 'all' ? undefined : SCAN_SLOTS.filter(s => String(s.slot) === slot), codeType)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Nie udało się otworzyć wydruku.')
     }
@@ -70,6 +71,12 @@ export default function MachineScanSettings({ machineId, machineName, machineCod
           <select value={slot} onChange={e => setSlot(e.target.value)} className="input mt-1">
             <option value="all">Wszystkie skanowane ({SCANNED_SLOTS.length} szt.)</option>
             {SCAN_SLOTS.map(s => <option key={s.slot} value={String(s.slot)}>{String(s.slot).padStart(2, '0')} · {scanSlotName(s.slot)}{s.manual ? ' (na razie wpis ręczny)' : ''}</option>)}
+          </select>
+        </label>
+        <label className="label">Kod na etykiecie
+          <select value={codeType} onChange={e => setCodeType(e.target.value as SlotLabelCodeType)} className="input mt-1">
+            <option value="qr">QR (zalecany — aparat czyta pod każdym kątem)</option>
+            <option value="barcode">Kreskowy (czytnik tylko 1D)</option>
           </select>
         </label>
         <label className="label">Obrót wydruku

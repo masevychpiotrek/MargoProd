@@ -45,9 +45,15 @@ wystarczy usunąć je z listy i wydrukować ich etykiety miejsc.
 *Konfiguracja maszyn → automat → Drukuj etykiety miejsc*: wszystkie skanowane (16, bez czterech pozycji ręcznych)
 albo jedna (gdy trzeba wymienić uszkodzoną albo dodać pozycję, która dostała kod).
 
-- Kod Code128: `PY-<kod automatu>-<NN>`, np. `PY-A3-01`. `NN` to `sort_order` pozycji zlecenia
+- Kod miejsca: `PY-<kod automatu>-<NN>`, np. `PY-A3-01`. `NN` to `sort_order` pozycji zlecenia
   (01–12 półfabrykaty, 13–20 stacje drenu), zgodnie z `STANDARD_COMPONENTS` / `DREN_COMPONENTS`.
-- Na etykiecie: oznaczenie automatu (EW/MA/03), nazwa miejsca, kod kreskowy i ten sam kod jako tekst.
+- **Domyślnie kod QR** z treścią `PY-A3-01`: aparat tabletu czyta go pod każdym kątem (poziomo, pionowo, ukośnie,
+  do góry nogami) i z większej odległości niż kod kreskowy. Kody serii na półfabrykatach i drenach zostają kreskowe.
+- Opcja **Kod na etykiecie → Kreskowy** drukuje Code128 `PYA301` (bez myślników, grubsze kreski) - dla czytnika,
+  który nie czyta QR. Aplikacja rozpoznaje wszystkie trzy zapisy: QR, `PYA301` i starsze etykiety `PY-A3-01`.
+- Na etykiecie: oznaczenie automatu (EW/MA/03), nazwa miejsca, kod (QR albo kreskowy) i ten sam kod jako tekst.
+- Czytnik ręczny przy półfabrykatach musi czytać kody 2D (QR). Sprawdź to przed wymianą etykiet: zeskanuj QR
+  do Notatnika. Jeśli nic się nie wpisze, drukuj przy tych miejscach wariant kreskowy.
 - W sterowniku TSC ustaw papier **65 × 50 mm** i skalę **100 %**. Obrót działa tak samo jak przy etykietach
   wyrobu (to samo ustawienie przeglądarki).
 - Etykiety drukuje się raz: zalaminuj je albo wydrukuj na folii i naklej przy miejscach.

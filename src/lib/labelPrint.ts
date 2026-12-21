@@ -103,7 +103,7 @@ export function qrMatrix(text: string, ecc: 'M' | 'L' = 'M'): boolean[][] {
  * SVG kodu QR; moduł jest wielokrotnością punktu 300 dpi, żeby był ostry. Wybieramy korekcję błędów (M albo L),
  * przy której moduł wychodzi większy (przy remisie M - odporniejsza na zabrudzenia). Min. 3 punkty (0,25 mm).
  */
-export function qrSvg(text: string, maxSizeMm: number): string {
+export function qrSvg(text: string, maxSizeMm: number, ariaLabel = 'Kod QR półfabrykatów'): string {
   let best: { matrix: boolean[][]; modules: number; dots: number } | null = null
   for (const ecc of ['M', 'L'] as const) {
     const matrix = qrMatrix(text, ecc)
@@ -116,7 +116,7 @@ export function qrSvg(text: string, maxSizeMm: number): string {
   const sizeMm = (modules * dots * DOT_MM).toFixed(3)
   const path: string[] = []
   matrix.forEach((row, r) => row.forEach((dark, c) => { if (dark) path.push(`M${c + 4} ${r + 4}h1v1h-1z`) }))
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${sizeMm}mm" height="${sizeMm}mm" viewBox="0 0 ${modules} ${modules}" shape-rendering="crispEdges" role="img" aria-label="Kod QR półfabrykatów"><path d="${path.join('')}"/></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${sizeMm}mm" height="${sizeMm}mm" viewBox="0 0 ${modules} ${modules}" shape-rendering="crispEdges" role="img" aria-label="${ariaLabel}"><path d="${path.join('')}"/></svg>`
 }
 
 // ─── Code 128 (seria pojemnika) ────────────────────────────────────────────

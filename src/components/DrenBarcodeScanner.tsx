@@ -4,8 +4,9 @@ import type { IScannerControls } from '@zxing/browser'
 import { isPlausibleBatchNumber } from '@/lib/productionJobs'
 import { AIM_AREA, decodeBarcodeOrientations } from '@/lib/barcodeOrientation'
 
-// Kody 1D, które czyta systemowy czytnik przeglądarki (BarcodeDetector: Chrome na Androidzie, Safari na iPadOS 17+).
-const NATIVE_FORMATS = ['code_128', 'code_39', 'code_93', 'codabar', 'ean_13', 'ean_8', 'itf', 'upc_a', 'upc_e']
+// Kody czytane systemowym czytnikiem przeglądarki (BarcodeDetector: Chrome na Androidzie, Safari na iPadOS 17+):
+// kody kreskowe serii (półfabrykaty, dreny) + QR etykiet miejsc poka-yoke.
+const NATIVE_FORMATS = ['code_128', 'code_39', 'code_93', 'codabar', 'ean_13', 'ean_8', 'itf', 'upc_a', 'upc_e', 'qr_code']
 
 interface NativeBarcodeDetector { detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]> }
 interface NativeBarcodeDetectorClass {
@@ -13,7 +14,7 @@ interface NativeBarcodeDetectorClass {
   getSupportedFormats?: () => Promise<string[]>
 }
 
-/** Systemowy czytnik kodów, jeśli przeglądarka go ma i obsługuje kody 1D; inaczej null (zostaje zxing). */
+/** Systemowy czytnik kodów, jeśli przeglądarka go ma i obsługuje Code 128; inaczej null (zostaje zxing). */
 async function nativeDetector(): Promise<NativeBarcodeDetector | null> {
   const Detector = (window as unknown as { BarcodeDetector?: NativeBarcodeDetectorClass }).BarcodeDetector
   if (!Detector) return null
@@ -121,10 +122,10 @@ export default function DrenBarcodeScanner({ label, onDetected, onClose, continu
           return
         }
 
-        const { BrowserMultiFormatOneDReader, HTMLCanvasElementLuminanceSource } = await import('@zxing/browser')
-        const { BinaryBitmap, DecodeHintType, HybridBinarizer, NotFoundException } = await import('@zxing/library')
+        const { BrowserMultiFormatReader, HTMLCanvasElementLuminanceSource } = await import('@zxing/browser')
+        const { BarcodeFormat, BinaryBitmap, DecodeHintType, HybridBinarizer, NotFoundException } = await import('@zxing/library')
         if (disposed) { stop(); return }
-        class DrenReader extends BrowserMultiFormatOneDReader {
+        class DrenReader extends BrowserMultiFormatReader {
           // Własna bitmapa bez obrotu w bibliotece: obrót z @zxing/browser 0.2.1 rzuca błąd (patrz niżej), obrót o 90°
           // robi decodeBarcodeOrientations.
           private decodeFrame(frame: HTMLCanvasElement) {
@@ -144,7 +145,11 @@ export default function DrenBarcodeScanner({ label, onDetected, onClose, continu
         }
         // TRY_HARDER: czytnik sprawdza wszystkie linie obrazu, nie tylko ~15 przy środku - cienki kod poza środkiem
         // też się odczyta. Obrót przy tej podpowiedzi jest wyłączony w decodeFrame.
-        const reader = new DrenReader(new Map([[DecodeHintType.TRY_HARDER, true]]), {
+        const formats = [
+          BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.CODABAR, BarcodeFormat.EAN_13,
+          BarcodeFormat.EAN_8, BarcodeFormat.ITF, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E, BarcodeFormat.QR_CODE,
+        ]
+        const reader = new DrenReader(new Map<number, unknown>([[DecodeHintType.TRY_HARDER, true], [DecodeHintType.POSSIBLE_FORMATS, formats]]), {
           delayBetweenScanAttempts: 150,
           delayBetweenScanSuccess: 500
         })

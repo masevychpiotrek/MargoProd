@@ -1,7 +1,7 @@
 // Etykiety miejsc poka-yoke 65 x 50 mm (migracja 099): jedna etykieta na każde miejsce półfabrykatu / drenu automatu.
 // Drukowane raz (laminowane, naklejone przy stanowisku) przez okno druku przeglądarki → sterownik TSC 300 dpi.
 // W sterowniku TSC trzeba ustawić papier 65 x 50 mm i skalę 100 % (patrz docs/SKANOWANIE_POLFABRYKATOW.md).
-import { code128Svg, machineDesignation, printLabelHtml, type LabelRotation } from '@/lib/labelPrint'
+import { code128Svg, machineDesignation, printLabelHtml, qrSvg, type LabelRotation } from '@/lib/labelPrint'
 import { SCANNED_SLOTS, slotBarcodeValue, slotCode, type ScanSlot } from '@/lib/semiProductScan'
 
 export const SLOT_LABEL_WIDTH_MM = 65
@@ -15,6 +15,14 @@ const BARCODE_MAX_MM = 58
 const BARCODE_HEIGHT_MM = 14
 // Moduł do 5 punktów 300 dpi (0,42 mm) - grube kreski czyta aparat tabletu, nie tylko czytnik.
 const BARCODE_MAX_DOTS = 5
+// Etykieta z kodem QR: nazwa na całą szerokość, pod nią QR i kod miejsca.
+const QR_SIZE_MM = 23
+
+/**
+ * Rodzaj kodu na etykiecie miejsca. QR (domyślny) aparat tabletu czyta pod każdym kątem i z daleka; kod kreskowy
+ * zostaje dla czytników tylko 1D. Kody serii na półfabrykatach i drenach są nadal kreskowe - to tylko etykieta miejsca.
+ */
+export type SlotLabelCodeType = 'qr' | 'barcode'
 
 // Logo MargoLine (sześciokąt jak na ekranie logowania), białe na czarnym pasku - drukarka termiczna drukuje tylko czerń.
 const MARGOLINE_LOGO = '<svg class="hex" viewBox="0 0 22 22" aria-hidden="true">'
@@ -30,10 +38,10 @@ function escapeHtml(value: string): string {
  * Największa czcionka (mm), przy której nazwa mieści się w dwóch liniach. Szerokość znaku pogrubionej wersalikowej
  * czcionki bezszeryfowej ≈ 0,8 wysokości - z zapasem, żeby nazwa nigdy nie była ucięta. „\n” = wymuszony podział.
  */
-export function slotNameFontMm(name: string): number {
+export function slotNameFontMm(name: string, widthMm = NAME_WIDTH_MM, maxLines = 2): number {
   const paragraphs = name.toUpperCase().split('\n').map(p => p.split(/\s+/).filter(Boolean))
   for (let size = 6.5; size >= 3; size -= 0.25) {
-    const perLine = Math.floor(NAME_WIDTH_MM / (size * 0.8))
+    const perLine = Math.floor(widthMm / (size * 0.8))
     const lines: string[] = []
     for (const words of paragraphs) {
       let line = ''
@@ -44,7 +52,7 @@ export function slotNameFontMm(name: string): number {
       }
       if (line) lines.push(line)
     }
-    if (lines.length <= 2 && lines.every(l => l.length <= perLine)) return size
+    if (lines.length <= maxLines && lines.every(l => l.length <= perLine)) return size
   }
   return 3
 }
@@ -54,15 +62,31 @@ export function slotLabelName(slot: ScanSlot): string {
   return (slot.isDren ? slot.label.replace(/\s+[—–-]\s+/, '\n') : slot.label).toUpperCase()
 }
 
-function slotLabelHtml(designation: string, machineCode: string, slot: ScanSlot): string {
+function slotLabelHtml(designation: string, machineCode: string, slot: ScanSlot, codeType: SlotLabelCodeType): string {
   const code = slotCode(machineCode, slot.slot)
+  const kind = slot.isDren ? 'DREN' : `PÓŁFABRYKAT ${String(slot.slot).padStart(2, '0')}`
+  const name = slotLabelName(slot)
+  if (codeType === 'qr') {
+    return `<div class="label">
+  <header><span class="brand">${MARGOLINE_LOGO}<b>MargoLine</b></span><b>${escapeHtml(designation)}</b></header>
+  <div class="name qrname" style="font-size:${Math.min(5.5, slotNameFontMm(name))}mm">${escapeHtml(name).replace('\n', '<br>')}</div>
+  <div class="qrrow">
+    <div class="qr">${qrSvg(code, QR_SIZE_MM, `Kod QR miejsca ${code}`)}</div>
+    <div class="side">
+      <div class="kind">${kind}</div>
+      <div class="code big">${escapeHtml(code)}</div>
+      <div class="hint">aparat: dowolny kąt</div>
+    </div>
+  </div>
+  <footer>POKA-YOKE · skanuj najpierw miejsce, potem serię</footer>
+</div>`
+  }
   const barcode = code128Svg(slotBarcodeValue(machineCode, slot.slot), BARCODE_MAX_MM, BARCODE_HEIGHT_MM, 10, BARCODE_MAX_DOTS)
   if (!barcode) throw new Error(`Kod ${code} nie mieści się na etykiecie.`)
-  const kind = slot.isDren ? 'DREN' : `PÓŁFABRYKAT ${String(slot.slot).padStart(2, '0')}`
   return `<div class="label">
   <header><span class="brand">${MARGOLINE_LOGO}<b>MargoLine</b></span><b>${escapeHtml(designation)}</b></header>
   <div class="kind">${kind}</div>
-  <div class="name" style="font-size:${slotNameFontMm(slotLabelName(slot))}mm">${escapeHtml(slotLabelName(slot)).replace('\n', '<br>')}</div>
+  <div class="name" style="font-size:${slotNameFontMm(name)}mm">${escapeHtml(name).replace('\n', '<br>')}</div>
   <div class="bc">${barcode}</div>
   <div class="code">${escapeHtml(code)}</div>
   <footer>POKA-YOKE · skanuj najpierw miejsce, potem serię</footer>
@@ -71,7 +95,8 @@ function slotLabelHtml(designation: string, machineCode: string, slot: ScanSlot)
 
 /** Dokument HTML z etykietami miejsc automatu (domyślnie miejsca skanowane, bez pozycji wpisywanych ręcznie). */
 export function buildSlotLabelsHtml(
-  machineCode: string, machineName: string, rotation: LabelRotation = 0, slots: ScanSlot[] = SCANNED_SLOTS
+  machineCode: string, machineName: string, rotation: LabelRotation = 0, slots: ScanSlot[] = SCANNED_SLOTS,
+  codeType: SlotLabelCodeType = 'qr'
 ): string {
   const code = machineCode.trim().toUpperCase()
   if (!/^[A-Z0-9]{1,8}$/.test(code)) throw new Error('Automat nie ma kodu (np. A3) — uzupełnij go w Konfiguracji maszyn.')
@@ -81,7 +106,7 @@ export function buildSlotLabelsHtml(
   const pageH = rotated ? SLOT_LABEL_WIDTH_MM : SLOT_LABEL_HEIGHT_MM
   const transform = rotation === 90 ? `translateX(${CONTENT_H}mm) rotate(90deg)`
     : rotation === 270 ? `translateY(${CONTENT_W}mm) rotate(-90deg)` : 'none'
-  const pages = slots.map(slot => `<div class="page">${slotLabelHtml(designation, code, slot)}</div>`)
+  const pages = slots.map(slot => `<div class="page">${slotLabelHtml(designation, code, slot, codeType)}</div>`)
   return `<!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><title>Etykiety miejsc ${escapeHtml(designation)}</title>
 <style>
@@ -99,12 +124,19 @@ export function buildSlotLabelsHtml(
   .bc { flex: none; } .bc svg { display: block; fill: #000; }
   .code { flex: none; font-weight: 800; font-size: 10pt; letter-spacing: 0.3mm; margin-top: 0.4mm; }
   footer { flex: none; font-size: 6pt; margin-top: 0.3mm; }
+  .name.qrname { flex: none; height: 11.5mm; padding: 0; }
+  .qrrow { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; gap: 3mm; min-height: 0; }
+  .qr { flex: none; } .qr svg { display: block; fill: #000; }
+  .side { display: flex; flex-direction: column; align-items: center; gap: 1mm; }
+  .side .kind { margin-top: 0; } .code.big { font-size: 13pt; margin: 0; } .hint { font-size: 6.5pt; }
   @media screen { body { background: #888; padding: 8mm; } .page { background: #fff; margin: 0 auto 6mm; } }
 </style></head><body>
 ${pages.join('\n')}
 </body></html>`
 }
 
-export function printSlotLabels(machineCode: string, machineName: string, rotation: LabelRotation = 0, slots?: ScanSlot[]): Promise<void> {
-  return printLabelHtml(buildSlotLabelsHtml(machineCode, machineName, rotation, slots))
+export function printSlotLabels(
+  machineCode: string, machineName: string, rotation: LabelRotation = 0, slots?: ScanSlot[], codeType: SlotLabelCodeType = 'qr'
+): Promise<void> {
+  return printLabelHtml(buildSlotLabelsHtml(machineCode, machineName, rotation, slots, codeType))
 }
