@@ -2,6 +2,7 @@ import { getLastCompletedProductionDate } from '@/lib/completedProductionDate'
 import LineSwitch, { useSelectedReportLine, SYRINGE_REPORT_LINE, type ReportLine } from '@/components/shared/LineSwitch'
 import { BI_LINE, IS_PRO_LINE, LINE_LABELS, machineLine } from '@/lib/productionLines'
 import SyringeReports from '@/pages/syringe/Reports'
+import SyringeDayReport from '@/pages/syringe/DayReport'
 import IsProDaySummary from '@/components/operator/IsProDaySummary'
 import { buildDayReportEmail, santaHatDataUrl, type DayNote, type MachineDayRow, type ShiftSummary } from '@/lib/dayReportEmail'
 import { issueEntries, assortmentRuns, changeoverStats, isChristmasSeason, isWeekend, type IssueEntry, type StatReport, type StatSegment, type StatChangeover } from '@/lib/dayReportStats'
@@ -649,7 +650,13 @@ function reportLines(role: string | undefined): ReportLine[] {
 export default function ManagerDayReport() {
   const role = useAuthStore(s => s.profile?.role)
   const [line, setLine] = useSelectedReportLine()
+  const [date, setDate] = useState(todayIso)
+  const [view, setView] = useState<'day' | 'email' | 'export'>('day')
   if (line !== SYRINGE_REPORT_LINE || !canSeeSyringeReport(role)) return <LineDayReport />
+  const lineSwitch = <LineSwitch<ReportLine> line={line} onChange={setLine} lines={reportLines(role)} />
+  if (view === 'day') return (
+    <SyringeDayReport date={date} onDateChange={setDate} lineSwitch={lineSwitch} onEmail={() => setView('email')} onExport={() => setView('export')} />
+  )
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -657,9 +664,12 @@ export default function ManagerDayReport() {
           <h1 className="text-2xl font-bold text-white">Raport dnia · Linie strzykawkowe</h1>
           <p className="text-navy-400 mt-1">Raport email i eksporty linii strzykawkowych</p>
         </div>
-        <LineSwitch line={line} onChange={setLine} lines={reportLines(role)} />
+        <div className="flex flex-wrap items-center gap-2">
+          {lineSwitch}
+          <button className="btn-secondary text-xs py-2 px-3" onClick={() => setView('day')}>← Wróć do raportu dnia</button>
+        </div>
       </div>
-      <SyringeReports embedded />
+      <SyringeReports embedded initialView={view} initialDate={date} />
     </div>
   )
 }

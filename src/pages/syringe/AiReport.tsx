@@ -803,8 +803,8 @@ function ReportModal({ date, rows, totals, shiftTotals, eventsByShift, onClose }
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 
-export default function SyringeAiReport({ embedded = false }: { embedded?: boolean } = {}) {
-  const [date, setDate] = useState(todayIso)
+export default function SyringeAiReport({ embedded = false, initialDate }: { embedded?: boolean; initialDate?: string } = {}) {
+  const [date, setDate] = useState(() => initialDate ?? todayIso())
   const [machines, setMachines] = useState<SaMachine[]>([])
   const [sessions, setSessions] = useState<SessionRow[]>([])
   const [entryEvents, setEntryEvents] = useState<{ machine: string; hour: string; text: string; operator: string; shift: ShiftType }[]>([])

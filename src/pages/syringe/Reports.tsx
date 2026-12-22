@@ -72,10 +72,10 @@ function groupSum<T>(items: T[], keyFn: (i: T) => string, valFn: (i: T) => numbe
   return [...m.entries()].sort((a, b) => b[1] - a[1])
 }
 
-function SyringeExportReports({ embedded = false }: { embedded?: boolean }) {
+function SyringeExportReports({ embedded = false, initialDate }: { embedded?: boolean; initialDate?: string }) {
   const navigate = useNavigate()
   const [type, setType] = useState<PeriodType>('day')
-  const [anchor, setAnchor] = useState(getLastCompletedProductionDate)
+  const [anchor, setAnchor] = useState(() => initialDate ?? getLastCompletedProductionDate())
   const [shift, setShift] = useState<string>('')
   const { from, to } = syringeRange(type, anchor)
 
@@ -237,9 +237,11 @@ function SyringeExportReports({ embedded = false }: { embedded?: boolean }) {
 }
 
 /** embedded: wnętrze zakładki Raport dnia (przełącznik „Linie strzykawkowe”), bez własnego nagłówka. */
-export default function SyringeReports({ embedded = false }: { embedded?: boolean }) {
+export default function SyringeReports({ embedded = false, initialView = 'email', initialDate }: {
+  embedded?: boolean; initialView?: 'email' | 'export'; initialDate?: string
+}) {
   const navigate = useNavigate()
-  const [view, setView] = useState<'email' | 'export'>('email')
+  const [view, setView] = useState<'email' | 'export'>(initialView)
 
   return (
     <div className="space-y-5">
@@ -268,7 +270,7 @@ export default function SyringeReports({ embedded = false }: { embedded?: boolea
         </button>
       </div>
 
-      {view === 'email' ? <SyringeAiReport embedded /> : <SyringeExportReports embedded />}
+      {view === 'email' ? <SyringeAiReport embedded initialDate={initialDate} /> : <SyringeExportReports embedded initialDate={initialDate} />}
     </div>
   )
 }

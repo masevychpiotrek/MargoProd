@@ -16,6 +16,8 @@ const OperatorFailure    = lazy(() => import('@/pages/operator/Failure'))
 const OperatorTasks      = lazy(() => import('@/pages/operator/Tasks'))
 const OperatorPassword   = lazy(() => import('@/pages/operator/Password'))
 const OperatorProductionOrders = lazy(() => import('@/pages/operator/ProductionOrders'))
+const OperatorChambers = lazy(() => import('@/pages/operator/Chambers'))
+const ManagerChambers = lazy(() => import('@/pages/manager/Chambers'))
 const ManagerDashboard   = lazy(() => import('@/pages/manager/Dashboard'))
 const ManagerOperators   = lazy(() => import('@/pages/manager/Operators'))
 const ManagerDayReport   = lazy(() => import('@/pages/manager/DayReport'))
@@ -211,6 +213,7 @@ const router = createBrowserRouter([
           { path: 'password', element: <Wrap><OperatorPassword /></Wrap> },
           { path: 'history',  element: <Wrap><OperatorHistory /></Wrap> },
           { path: 'production-jobs', element: <Wrap><OperatorProductionOrders /></Wrap> },
+          { path: 'chambers', element: <Wrap><OperatorChambers /></Wrap> },
           { path: 'complaint', element: <Wrap><OperatorQualityComplaint /></Wrap> },
           { path: 'changes', element: <Wrap><ChangeIssueLog /></Wrap> }
         ]
@@ -260,6 +263,10 @@ const router = createBrowserRouter([
       {
         path: 'manager/traceability',
         element: <RequireAuth roles={['manager', 'admin', 'viewer']}><Wrap><ManagerTraceability /></Wrap></RequireAuth>
+      },
+      {
+        path: 'manager/chambers',
+        element: <RequireAuth roles={['manager', 'admin', 'viewer']}><Wrap><ManagerChambers /></Wrap></RequireAuth>
       },
       {
         path: 'manager/shift-stat-photos',

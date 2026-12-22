@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from 'react'
 import { isProPlannedHours, parseShiftEndCount } from '@/lib/isProProduction'
 import IsProProduction from '@/components/operator/IsProProduction'
 import { useIsProProduction } from '@/hooks/useIsProProduction'
+import { fetchCurrentRun, useChamberMachineIds } from '@/hooks/useChamberProduction'
+import type { ChamberRun } from '@/lib/chamberProduction'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useShiftStore } from '@/stores/shiftStore'
 import { useAuthStore } from '@/stores/authStore'
@@ -123,6 +125,14 @@ export default function OperatorShift() {
   const [error, setError] = useState('')
   const [restorableShift, setRestorableShift] = useState<ExistingShift | null>(null)
 
+  // Komora IS PRO na magazyn (migracja 101) - osobna praca bez zlecenia i raportów godzinowych.
+  const chamberMachineIds = useChamberMachineIds()
+  const [product, setProduct] = useState<'is_pro' | 'chamber'>('is_pro')
+  const [chamberRun, setChamberRun] = useState<ChamberRun | null>(null)
+  const [chamberBusy, setChamberBusy] = useState(false)
+  const chamberAvailable = chamberMachineIds.includes(selectedMachine)
+  const chamberSelected = chamberAvailable && product === 'chamber'
+
   // Zlecenia
   const [orders,         setOrders]         = useState<ProductionOrder[]>([])
   const [selectedOrderId, setSelectedOrderId] = useState('')
@@ -175,6 +185,11 @@ export default function OperatorShift() {
     else if (h >= 14 && h < 22) setSelectedShift('II')
     else setSelectedShift('III')
   }, [])
+
+  useEffect(() => {
+    if (!profile || chamberMachineIds.length === 0) return
+    fetchCurrentRun({ operatorId: profile.id }).then(setChamberRun).catch(() => undefined)
+  }, [profile?.id, chamberMachineIds.length])
 
   useEffect(() => {
     if (ORDERS_ENABLED && selectedMachine) loadOrders(selectedMachine)
@@ -313,10 +328,33 @@ export default function OperatorShift() {
     navigate('/operator/report')
   }
 
+  const startChambers = async () => {
+    setChamberBusy(true)
+    setError('')
+    const { error: runError } = await supabase.rpc('chamber_run_start', { p_machine: selectedMachine, p_shift: selectedShift })
+    setChamberBusy(false)
+    if (runError) { setError(runError.message); return }
+    navigate('/operator/chambers')
+  }
+
+  // Na automacie trwa montaż komór: zmiana IS PRO może ruszyć dopiero po jego zakończeniu.
+  const chamberBlocks = async () => {
+    if (!chamberAvailable) return false
+    try {
+      if (!await fetchCurrentRun({ machineId: selectedMachine })) return false
+      setError('Na tym automacie trwa produkcja komory na magazyn. Najpierw zakończ ją na ekranie „Komora na magazyn”.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Nie udało się sprawdzić automatu.')
+    }
+    return true
+  }
+
   // Sprawdź przed startem czy zmiana z raportami już istnieje
   const handleStart = async () => {
     if (!selectedMachine) { setError('Wybierz maszynę'); return }
+    if (chamberSelected) { await startChambers(); return }
     setError('')
+    if (await chamberBlocks()) return
     const { data: existingShift } = await findExistingShift()
     if (existingShift) {
       handleExistingShiftBlock(existingShift)
@@ -328,6 +366,7 @@ export default function OperatorShift() {
   const handleReopenShift = async () => {
     if (!restorableShift) return
     setError('')
+    if (await chamberBlocks()) return
     const { error: reopenError } = await reopenShift(restorableShift.id, selectedOp2 || undefined)
     if (reopenError) {
       setError('Nie udalo sie przywrocic zmiany: ' + reopenError)
@@ -916,6 +955,13 @@ export default function OperatorShift() {
       </div>
       <div className="card space-y-5">
 
+        {chamberRun && (
+          <button type="button" onClick={() => navigate('/operator/chambers')} className="w-full rounded-xl border border-brand/50 bg-brand/10 p-4 text-left">
+            <div className="font-bold text-white">Trwa Twoja praca: Komora IS PRO na magazyn</div>
+            <div className="text-sm text-navy-300">Wróć do pojemników</div>
+          </button>
+        )}
+
         {/* Maszyna */}
         <div>
           <label className="label">Maszyna</label>
@@ -930,6 +976,22 @@ export default function OperatorShift() {
             ))}
           </div>
         </div>
+
+        {chamberAvailable && (
+          <div>
+            <label className="label">Co produkujesz?</label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {([['is_pro', 'Zestawy IS PRO', 'Zlecenie i raporty godzinowe'], ['chamber', 'Komora IS PRO', 'Półprodukt na magazyn, bez zlecenia']] as const).map(([value, name, hint]) => (
+                <button key={value} type="button" aria-pressed={product === value} onClick={() => setProduct(value)}
+                  className={cn('p-4 rounded-xl border-2 text-left transition-all',
+                    product === value ? 'border-brand bg-brand/10 text-white' : 'border-navy-600 bg-navy-900 text-navy-300 hover:border-navy-500')}>
+                  <div className="text-lg font-bold">{name}</div>
+                  <div className="text-xs mt-1 opacity-70">{hint}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Zmiana */}
         <div>
@@ -1026,7 +1088,7 @@ export default function OperatorShift() {
           <label className="label">Operator Moduł 1</label>
           <div className="input bg-navy-700 text-navy-300 cursor-not-allowed">{profile?.full_name} (Ty)</div>
         </div>
-        <div>
+        {!chamberSelected && <div>
           <label className="label">Operator Moduł 2 <span className="text-navy-500 font-normal normal-case">(opcjonalnie)</span></label>
           <select value={selectedOp2} onChange={e => setSelectedOp2(e.target.value)} className="input">
             <option value="">— Brak drugiego operatora —</option>
@@ -1034,7 +1096,7 @@ export default function OperatorShift() {
               <option key={o.id} value={o.id}>{o.full_name}</option>
             ))}
           </select>
-        </div>
+        </div>}
 
         {error && (
           <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3 text-red-400 text-sm">
@@ -1052,8 +1114,8 @@ export default function OperatorShift() {
           </div>
         )}
 
-        <button onClick={handleStart} disabled={isLoading || !selectedMachine} className="btn-primary w-full py-4 text-base">
-          {isLoading ? 'Uruchamianie...' : '🚀 Rozpocznij zmianę'}
+        <button onClick={handleStart} disabled={isLoading || chamberBusy || !selectedMachine} className="btn-primary w-full py-4 text-base">
+          {isLoading ? 'Uruchamianie...' : chamberSelected ? '🚀 Rozpocznij: Komora IS PRO' : '🚀 Rozpocznij zmianę'}
         </button>
       </div>
     </div>

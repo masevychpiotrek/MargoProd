@@ -25,7 +25,7 @@ const SERIES_ROW_MM = 58
 const SERIES_CHAR_MM = 4
 const BARCODE_HEIGHT_MM = 9
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
 
@@ -49,7 +49,7 @@ export interface LabelComponent {
 
 // Krótkie nazwy półfabrykatów w kodzie QR - pełne nazwy (ok. 700 znaków) dawały gęsty kod z modułem 0,25 mm,
 // którego czytniki nie odczytywały z wydruku termicznego. Legenda: docs/ETYKIETY_TSC.md.
-const cleanQrValue = (value: string) => value.replace(/[\t\r\n;]+/g, ' ').trim()
+export const cleanQrValue = (value: string) => value.replace(/[\t\r\n;]+/g, ' ').trim()
 
 const QR_SHORT_NAMES: Record<string, string> = {
   'oslonka igly biorczej': 'Osl.igly',
@@ -240,7 +240,7 @@ export interface LabelContainer {
   copy?: boolean
 }
 
-function formatLabelDateTime(iso: string | null): { date: string; time: string } {
+export function formatLabelDateTime(iso: string | null): { date: string; time: string } {
   const d = iso ? new Date(iso) : null
   if (!d || Number.isNaN(d.getTime())) return { date: '', time: '' }
   return {
@@ -267,15 +267,18 @@ interface LabelItem {
   copy?: boolean
 }
 
+/** Dolne pole etykiety: kod kreskowy (tylko seria) i seria dużym tekstem; bez serii - puste kratki. */
+export function seriesRowHtml(series: string | null): string {
+  if (!series) return `<div class="series-boxes">${'<i></i>'.repeat(SERIES_BOX_COUNT)}</div>`
+  // Kod kreskowy dostaje miejsce, które zostaje obok tekstu serii - tekst nigdy nie jest ucinany.
+  const barcode = code128Svg(series, Math.min(BARCODE_MAX_MM, SERIES_ROW_MM - [...series].length * SERIES_CHAR_MM), BARCODE_HEIGHT_MM, 6)
+  return `<div class="series-row">${barcode ? `<div class="bc">${barcode}</div>` : ''}<div class="series-val">${escapeHtml(series)}</div></div>`
+}
+
 function labelHtml(job: JobLabelData, { labelNo, series, qr, operatorName, createdAt, shift, copy }: LabelItem): string {
   const e = escapeHtml
   const { date, time } = formatLabelDateTime(createdAt)
-  // Kod kreskowy dostaje miejsce, które zostaje obok tekstu serii - tekst nigdy nie jest ucinany.
-  const barcodeRoom = series ? Math.min(BARCODE_MAX_MM, SERIES_ROW_MM - [...series].length * SERIES_CHAR_MM) : 0
-  const barcode = series ? code128Svg(series, barcodeRoom, BARCODE_HEIGHT_MM, 6) : null
-  const seriesHtml = series
-    ? `<div class="series-row">${barcode ? `<div class="bc">${barcode}</div>` : ''}<div class="series-val">${e(series)}</div></div>`
-    : `<div class="series-boxes">${'<i></i>'.repeat(SERIES_BOX_COUNT)}</div>`
+  const seriesHtml = seriesRowHtml(series)
   const name = job.assortment_name.trim()
   const v = (value: string) => `<div class="v${value.length > 11 ? ' sm' : ''}">${e(value)}</div>`
   return `<section class="label">
@@ -337,13 +340,18 @@ export function buildJobLabelsHtml(
       copy: c?.copy
     })}</div>`)
   }
+  return labelDocumentHtml(`Etykiety ${job.order_number}`, labels, rotation)
+}
+
+/** Dokument do druku: strony <div class="page"> z gotowymi etykietami 100 x 80 mm i wspólnym stylem. */
+export function labelDocumentHtml(title: string, labels: string[], rotation: LabelRotation = 0): string {
   const rotated = rotation !== 0
   const pageW = rotated ? LABEL_HEIGHT_MM : LABEL_WIDTH_MM
   const pageH = rotated ? LABEL_WIDTH_MM : LABEL_HEIGHT_MM
   const transform = rotation === 90 ? `translateX(${CONTENT_H}mm) rotate(90deg)`
     : rotation === 270 ? `translateY(${CONTENT_W}mm) rotate(-90deg)` : 'none'
   return `<!doctype html>
-<html lang="pl"><head><meta charset="utf-8"><title>Etykiety ${escapeHtml(job.order_number)}</title>
+<html lang="pl"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>
   @page { size: ${pageW}mm ${pageH}mm; margin: 0; }
   * { box-sizing: border-box; margin: 0; padding: 0; }

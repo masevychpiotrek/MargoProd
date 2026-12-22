@@ -14,6 +14,7 @@ import MessengerLink from '@/components/shared/MessengerLink'
 import type { SaSession, Shift } from '@/types/database'
 import { setTestModeEnabled, useTestMode } from '@/hooks/useTestMode'
 import { usePresence } from '@/hooks/usePresence'
+import { useChamberMachineIds } from '@/hooks/useChamberProduction'
 import { useTabletKeyboard } from '@/hooks/useTabletKeyboard'
 import FullscreenButton from './FullscreenButton'
 import { SantaHat } from '@/components/shared/ChristmasTheme'
@@ -50,6 +51,7 @@ const NAV_OPERATOR = [
   { to: '/operator/failure', label: 'Zgloś awarie', icon: Icons.failure },
   { to: '/operator/tasks',   label: 'Zadania',      icon: Icons.tasks },
   { to: '/operator/production-jobs', label: 'Zlecenie produkcyjne', icon: Icons.orders },
+  { to: '/operator/chambers', label: 'Komora na magazyn', icon: Icons.orders },
   { to: '/operator/complaint', label: 'Reklamacja wewnętrzna', icon: Icons.complaint },
   { to: '/operator/changes', label: 'Zmiany i problemy', icon: Icons.failure },
   { to: '/operator/password', label: 'Zmien haslo',  icon: Icons.password },
@@ -60,7 +62,7 @@ const NAV_OPERATOR = [
 ]
 
 // Operator Bezpiecznej Igły: ten sam panel co IS PRO, bez zleceń/etykiet (składniki) i bez TPM.
-const BI_HIDDEN = new Set(['/operator/production-jobs', '/tpm', '/tpm/checklist', '/tpm/report'])
+const BI_HIDDEN = new Set(['/operator/production-jobs', '/operator/chambers', '/tpm', '/tpm/checklist', '/tpm/report'])
 const NAV_OPERATOR_BI = NAV_OPERATOR.filter(item => !BI_HIDDEN.has(item.to))
 
 const NAV_MANAGER = [
@@ -76,6 +78,7 @@ const NAV_MANAGER = [
   { to: '/manager/issue-presets', label: 'Przyczyny – lista', icon: Icons.targets },
   { to: '/manager/production-jobs', label: 'Zlecenia produkcyjne', icon: Icons.orders },
   { to: '/manager/traceability', label: 'Odtworzenie produkcji', icon: Icons.history },
+  { to: '/manager/chambers', label: 'Komora na magazyn', icon: Icons.orders },
   { to: '/manager/shift-stat-photos', label: 'Statystyki zmianowe', icon: Icons.camera },
   { to: '/manager/complaints', label: 'Reklamacje wewnętrzne', icon: Icons.complaint },
   { to: '/manager/changes',   label: 'Zmiany i problemy', icon: Icons.failure },
@@ -164,6 +167,7 @@ const NAV_ADMIN = [
   { to: '/manager/day-report',  label: '── Raport dnia',      icon: Icons.report },
   { to: '/manager/export',      label: '── Eksport',          icon: Icons.export },
   { to: '/manager/traceability', label: '── Odtworzenie produkcji', icon: Icons.history },
+  { to: '/manager/chambers', label: '── Komora na magazyn', icon: Icons.orders },
   { to: '/specialist',          label: '── Awarie (spec.)',   icon: Icons.failure },
   { to: '/manager/changes',     label: '── Zmiany i problemy', icon: Icons.failure },
   { to: '/syringe/supervisor',  label: '── Strzykawki SA',    icon: Icons.machines },
@@ -304,6 +308,8 @@ export default function AppLayout() {
     ? NAV_SYRINGE_OPERATOR.map(item => item.to === '/syringe/entry' ? { ...item, label: 'Rozlicz zmianę' } : item)
     : NAV_SYRINGE_OPERATOR
   const biView = new URLSearchParams(location.search).get('line') === 'bi'
+  // Pozycja widoczna dopiero, gdy kierownik włączy komory na którymś automacie.
+  const chambersEnabled = useChamberMachineIds(profile?.role === 'operator').length > 0
   const navItems = profile?.role === 'admin'            ? NAV_ADMIN
     : profile?.role === 'specialist'      ? NAV_SPECIALIST
     : profile?.role === 'manager'         ? NAV_MANAGER
@@ -311,7 +317,8 @@ export default function AppLayout() {
     : profile?.role === 'viewer'          ? NAV_VIEWER
     : profile?.role === 'syringe_operator' ? syringeNavItems
     : profile?.operator_line === 'bi'     ? NAV_OPERATOR_BI
-    : NAV_OPERATOR
+    : chambersEnabled ? NAV_OPERATOR
+    : NAV_OPERATOR.filter(item => item.to !== '/operator/chambers')
   const visibleActiveShift = profile?.role === 'operator' &&
     !shiftLoading &&
     activeShift &&
