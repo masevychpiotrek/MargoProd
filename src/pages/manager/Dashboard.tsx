@@ -247,7 +247,10 @@ type ShiftEditState = {
   downtimeMin: string
   notes: string
   reason: string
+  closeShift: boolean
 }
+
+const CLOSE_SHIFT_MIN_REASON_LENGTH = 15
 
 type CounterRow = Pick<ReportWithContext, 'id' | 'hour_start' | 'good_count' | 'reject_count'>
 
@@ -1607,9 +1610,60 @@ export default function ManagerDashboard() {
       alarmMin: shift.summary_alarm_min != null ? minsToHHMM(shift.summary_alarm_min) : '',
       downtimeMin: shift.summary_downtime_min != null ? minsToHHMM(shift.summary_downtime_min) : '',
       notes: shift.summary_notes ?? '',
-      reason: ''
+      reason: '',
+      closeShift: false
     })
     setShiftEditError('')
+  }
+
+  // Zamkniecie blednie otwartej zmiany: bez zdjec i rozliczenia czasu, ale z powodem.
+  // Sumy segmentow domyka trigger is_pro_close_shift na podstawie zapisanych raportow.
+  const closeMistakenShift = async () => {
+    if (!canEdit || !editingShift || !shiftEditState || shiftSaving) return
+    const reason = shiftEditState.reason.trim()
+    if (reason.length < CLOSE_SHIFT_MIN_REASON_LENGTH) {
+      setShiftEditError(`Podaj konkretny powód zamknięcia, minimum ${CLOSE_SHIFT_MIN_REASON_LENGTH} znaków.`)
+      return
+    }
+    setShiftSaving(true)
+    setShiftEditError('')
+    try {
+      const note = `[ZAMKNIĘTA PRZEZ KIEROWNIKA] Powód: ${reason}`
+      const payload = {
+        ended_at: new Date().toISOString(),
+        ended_early: true,
+        early_end_reason: reason,
+        summary_notes: [editingShift.summary_notes?.trim(), note].filter(Boolean).join('\n')
+      }
+      // Warunek na ended_at: nie nadpisuj zmiany, ktora operator zamknal w miedzyczasie.
+      const { data, error } = await supabase
+        .from('shifts')
+        .update(payload)
+        .eq('id', editingShift.id)
+        .is('ended_at', null)
+        .select('id')
+      if (error) {
+        setShiftEditError(error.message || 'Nie udało się zamknąć zmiany.')
+        return
+      }
+      if (!data?.length) {
+        setShiftEditError('Ta zmiana została już zamknięta. Odśwież panel.')
+        return
+      }
+      await logAudit('shift_manager_correction', 'shifts', editingShift.id, {
+        ended_at: editingShift.ended_at,
+        ended_early: editingShift.ended_early,
+        early_end_reason: editingShift.early_end_reason,
+        summary_notes: editingShift.summary_notes
+      }, { ...payload, reason })
+      setEditingShift(null)
+      setShiftEditState(null)
+      await load()
+    } catch (error) {
+      setShiftEditError(error instanceof Error ? error.message : 'Nie udało się zamknąć zmiany.')
+    } finally {
+      setShiftSaving(false)
+    }
   }
 
   const saveShiftCorrection = async () => {
@@ -2867,6 +2921,26 @@ export default function ManagerDashboard() {
             </div>
 
             <div className="grid grid-cols-1 gap-3">
+              {!editingShift.ended_at && (
+                <label className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-5 w-5 rounded accent-amber-500"
+                    checked={shiftEditState.closeShift}
+                    disabled={shiftSaving}
+                    onChange={e => { setShiftEditState({ ...shiftEditState, closeShift: e.target.checked }); setShiftEditError('') }}
+                  />
+                  <span>
+                    <span className="block text-sm font-bold text-amber-300">Zakończ błędnie otwartą zmianę</span>
+                    <span className="mt-0.5 block text-xs text-navy-300">
+                      Bez zdjęć i rozliczenia czasu. Zapisane wyniki pozostają w historii. Ten numer zmiany pozostanie zajęty
+                      na tym automacie w tym dniu; operator może ją przywrócić do godziny po planowym końcu.
+                    </span>
+                  </span>
+                </label>
+              )}
+
+              {!shiftEditState.closeShift && <>
               <label className="block">
                 <span className="text-xs text-navy-400 font-bold uppercase tracking-wider">Numer zmiany</span>
                 <select
@@ -2945,14 +3019,17 @@ export default function ManagerDashboard() {
                   placeholder="np. czas dopisany po weryfikacji raportu zmiany"
                 />
               </label>
+              </>}
 
               <label className="block">
-                <span className="text-xs text-navy-400 font-bold uppercase tracking-wider">Powod korekty</span>
+                <span className="text-xs text-navy-400 font-bold uppercase tracking-wider">
+                  {shiftEditState.closeShift ? `Powód zamknięcia (minimum ${CLOSE_SHIFT_MIN_REASON_LENGTH} znaków)` : 'Powod korekty'}
+                </span>
                 <input
                   className="input mt-1"
                   value={shiftEditState.reason}
                   onChange={e => setShiftEditState({ ...shiftEditState, reason: e.target.value })}
-                  placeholder="np. operator nie zamknal zmiany"
+                  placeholder={shiftEditState.closeShift ? 'np. zmiana otwarta na złym automacie' : 'np. operator nie zamknal zmiany'}
                 />
               </label>
             </div>
@@ -2965,9 +3042,19 @@ export default function ManagerDashboard() {
 
             <div className="mt-5 flex justify-end gap-2">
               <button className="btn-secondary" onClick={() => { setEditingShift(null); setShiftEditError('') }} disabled={shiftSaving}>Anuluj</button>
-              <button className="btn-primary" onClick={saveShiftCorrection} disabled={shiftSaving}>
-                {shiftSaving ? 'Zapisywanie...' : 'Zapisz korekte zmiany'}
-              </button>
+              {shiftEditState.closeShift ? (
+                <button
+                  className="btn-danger"
+                  onClick={closeMistakenShift}
+                  disabled={shiftSaving || shiftEditState.reason.trim().length < CLOSE_SHIFT_MIN_REASON_LENGTH}
+                >
+                  {shiftSaving ? 'Zamykanie...' : 'Zakończ zmianę'}
+                </button>
+              ) : (
+                <button className="btn-primary" onClick={saveShiftCorrection} disabled={shiftSaving}>
+                  {shiftSaving ? 'Zapisywanie...' : 'Zapisz korekte zmiany'}
+                </button>
+              )}
             </div>
           </div>
         </div>
