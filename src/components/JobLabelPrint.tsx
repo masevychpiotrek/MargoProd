@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { fetchJobContainers, markContainerReprinted, toLabelContainer } from '@/components/operator/ProductionContainers'
 import { Printer } from 'lucide-react'
-import { printJobLabels, normalizeLabelRange, loadLabelRotation, saveLabelRotation, LABEL_ROTATIONS, type JobLabelData, type LabelComponent, type LabelRotation } from '@/lib/labelPrint'
+import { printJobLabels, labelSizeName, machineLabelSize, normalizeLabelRange, loadLabelRotation, saveLabelRotation, LABEL_ROTATIONS, type JobLabelData, type LabelComponent, type LabelRotation } from '@/lib/labelPrint'
 
-// Przycisk + panel wyboru zakresu etykiet półfabrykatu (FPS/PD/07-13.01) do wydruku na drukarce TSC (100 x 80 mm).
+// Przycisk + panel wyboru zakresu etykiet półfabrykatu (FPS/PD/07-13.01) do wydruku na drukarce TSC.
 export default function JobLabelPrint({ jobId, job, components }: { jobId: string; job: JobLabelData; components: LabelComponent[] }) {
   const [open, setOpen] = useState(false)
   const [from, setFrom] = useState('1')
@@ -54,7 +54,7 @@ export default function JobLabelPrint({ jobId, job, components }: { jobId: strin
   return (
     <div className="rounded-xl border border-navy-700 p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <div className="text-sm font-bold text-white flex items-center gap-2"><Printer className="w-4 h-4" /> Etykiety 100 × 80 mm</div>
+        <div className="text-sm font-bold text-white flex items-center gap-2"><Printer className="w-4 h-4" /> Etykiety {labelSizeName(machineLabelSize(job.machineCode))}</div>
         <button type="button" onClick={() => setOpen(false)} className="text-navy-400 hover:text-white text-sm">Zamknij</button>
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -76,7 +76,7 @@ export default function JobLabelPrint({ jobId, job, components }: { jobId: strin
         <p className="text-xs text-amber-300">Brak wpisanej serii dla {missing} z {components.length} półfabrykatów — w kodzie QR będą oznaczone „-”.</p>
       )}
       <p className="text-xs text-navy-400">
-        Etykiety pojemników rozpoczętych przez operatora mają ich serię montażową i serie półfabrykatów z chwili startu pojemnika; pozostałe mają puste kratki „Nr serii” i aktualne serie półfabrykatów w kodzie QR. W oknie druku wybierz drukarkę TSC. Etykiety mają numerację 1–{job.label_count}, więc uszkodzoną możesz wydrukować ponownie, podając jej numer w obu polach.
+        Etykiety pojemników rozpoczętych przez operatora mają ich serię montażową i serie półfabrykatów z chwili startu pojemnika; pozostałe mają puste kratki „Nr serii” i aktualne serie półfabrykatów w kodzie QR. W oknie druku wybierz drukarkę TSC z etykietami {labelSizeName(machineLabelSize(job.machineCode))}. Etykiety mają numerację 1–{job.label_count}, więc uszkodzoną możesz wydrukować ponownie, podając jej numer w obu polach.
       </p>
       {error && <p className="text-sm text-red-300">{error}</p>}
       <button type="button" onClick={handlePrint} disabled={printing} className="btn-primary w-full py-3 disabled:opacity-40">

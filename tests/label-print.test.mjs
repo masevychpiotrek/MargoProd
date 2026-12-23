@@ -14,7 +14,7 @@ const lib = { exports: {} }
 // Logo importowane przez Vite (?inline) - w teście zastępujemy je stałym data URI.
 const requireStub = name => name.endsWith('?inline') ? 'data:image/png;base64,TE9HTw==' : require(name)
 new Function('require', 'module', 'exports', source)(requireStub, lib, lib.exports)
-const { jobQrText, qrMatrix, buildJobLabelsHtml, normalizeLabelRange, toAscii } = lib.exports
+const { LABEL_SIZES, qrSvg, jobQrText, qrMatrix, buildJobLabelsHtml, normalizeLabelRange, toAscii } = lib.exports
 const { BinaryBitmap, HybridBinarizer, QRCodeReader, Code128Reader, RGBLuminanceSource } = zxing
 
 // Rysuje kreski z SVG kodu kreskowego jako obraz (z dodatkową białą strefą) i dekoduje czytnikiem Code 128.
@@ -197,4 +197,26 @@ test('layout: operator on top, big series with barcode at the bottom far from th
   assert.ok(at('<div class="bc">') < at('<div class="series-val">'), 'kod kreskowy w lewym dolnym rogu')
   assert.match(html, /\.series-val \{[^}]*font-size: 20pt/)
   assert.doesNotMatch(html, /<footer>|MargoLine/)
+})
+
+test('Automat 3 prints 80 x 60 mm labels, other machines stay at 100 x 80 mm', () => {
+  const containers = [{ label_no: 1, series_number: '38211', batches: components, created_at: '2026-12-01T10:00:00Z' }]
+  const a3 = { ...job, machineCode: 'a3' }
+  assert.match(buildJobLabelsHtml(a3, components, 1, 1, 0, containers), /@page \{ size: 80mm 60mm; margin: 0; \}/)
+  assert.match(buildJobLabelsHtml(a3, components, 1, 1, 90, containers), /@page \{ size: 60mm 80mm; margin: 0; \}[^]*translateX\(59mm\) rotate\(90deg\)/)
+  assert.match(buildJobLabelsHtml(a3, components, 1, 1, 270, containers), /translateY\(79mm\) rotate\(-90deg\)/)
+  assert.match(buildJobLabelsHtml({ ...job, machineCode: 'A4' }, components, 1, 1, 0, containers), /@page \{ size: 100mm 80mm; margin: 0; \}/)
+  for (const series of ['38211', 'A-38211', 'B-100001']) {
+    const html = buildJobLabelsHtml(a3, components, 1, 1, 0, [{ ...containers[0], series_number: series }])
+    assert.equal(decodeBarcode(html.match(/<div class="bc">(<svg[^]*?<\/svg>)/)[1]), series)
+  }
+})
+
+test('80 x 60 mm label keeps the 4-dot QR module for a full set of real-length batches', () => {
+  const full = Array.from({ length: 20 }, (_, i) => ({ ...components[i % components.length], sort_order: i, batch_number: '26120345'.slice(0, 8) }))
+  const text = jobQrText(job, '38211', full)
+  assert.ok(text.length > 300 && text.length <= 367, `długość ${text.length}`)
+  const svg = qrSvg(text, LABEL_SIZES['80x60'].qrMax)
+  const size = Number(svg.match(/width="([\d.]+)mm"/)[1]), modules = Number(svg.match(/viewBox="0 0 (\d+)/)[1])
+  assert.ok(Math.abs(size / modules - 4 * 25.4 / 300) < 0.001, `moduł ${size / modules}`)
 })

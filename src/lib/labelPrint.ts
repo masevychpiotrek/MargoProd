@@ -1,29 +1,54 @@
 // Drukowanie etykiet wyrobu (formularz FPS/PD/07-13.01) na drukarkach TSC 300 dpi (USB + sterownik Windows).
-// Etykieta 100 x 80 mm jest generowana jako HTML i drukowana zwykłym oknem druku przeglądarki.
+// Etykieta (100 x 80 mm, na Automacie 3 - 80 x 60 mm) jest generowana jako HTML i drukowana zwykłym oknem druku przeglądarki.
 // Kod kreskowy (Code 128) zawiera tylko serię pojemnika, kod QR (kwadratowy) - serie półfabrykatów.
-// W sterowniku TSC trzeba ustawić rozmiar papieru 100 x 80 mm (patrz docs/ETYKIETY_TSC.md).
+// W sterowniku TSC trzeba ustawić rozmiar papieru zgodny z etykietą automatu (patrz docs/ETYKIETY_TSC.md).
 import qrcode from 'qrcode-generator'
 // Logo jako data URI: wydruk idzie przez iframe srcdoc, gdzie względne adresy obrazków nie działają.
 import margomedLogo from '@/assets/margomed-logo.png?inline'
 
-export const LABEL_WIDTH_MM = 100
-export const LABEL_HEIGHT_MM = 80
+export type LabelSize = '100x80' | '80x60'
+
+interface LabelSizeSpec {
+  width: number
+  height: number
+  /** Największy bok kodu QR ze strefą ciszy. */
+  qrMax: number
+  /** Szerokość na kod kreskowy + serię (wnętrze ramki NR SERII) i szerokość znaku serii (Consolas). */
+  seriesRow: number
+  seriesChar: number
+  /** Seria dłuższa niż tyle znaków jest drukowana mniejszą czcionką (klasa `long`). */
+  seriesLongFrom: number
+  seriesLongChar: number
+  barcodeHeight: number
+}
+
+export const LABEL_SIZES: Record<LabelSize, LabelSizeSpec> = {
+  '100x80': { width: 100, height: 80, qrMax: 30, seriesRow: 58, seriesChar: 4, seriesLongFrom: Infinity, seriesLongChar: 4, barcodeHeight: 9 },
+  // Kod QR z kompletem serii (ok. 340 znaków) ma tu dalej moduł 4 punkty (0,34 mm), tak jak na etykiecie 100 x 80 mm.
+  '80x60': { width: 80, height: 60, qrMax: 26.2, seriesRow: 47.5, seriesChar: 3.6, seriesLongFrom: 7, seriesLongChar: 2.9, barcodeHeight: 7 }
+}
+
+// Automaty z etykietami innymi niż 100 x 80 mm. Rozmiar musi być zgodny z rolką i ustawieniem sterownika drukarki.
+const MACHINE_LABEL_SIZES: Record<string, LabelSize> = { A3: '80x60' }
+
+export function machineLabelSize(code: string | null | undefined): LabelSize {
+  return (code && MACHINE_LABEL_SIZES[code.trim().toUpperCase()]) || '100x80'
+}
+
+/** Rozmiar do wyświetlenia, np. „80 × 60 mm”. */
+export function labelSizeName(size: LabelSize): string {
+  return `${LABEL_SIZES[size].width} × ${LABEL_SIZES[size].height} mm`
+}
+
 // Treść jest o 1 mm mniejsza od strony: przy stronie równej etykiecie zaokrąglenia przeglądarki potrafią dodać
 // pustą stronę po każdej etykiecie, a drukarka wysuwa wtedy dwie etykiety zamiast jednej.
 const SAFE_INSET_MM = 1
-const CONTENT_W = LABEL_WIDTH_MM - SAFE_INSET_MM
-const CONTENT_H = LABEL_HEIGHT_MM - SAFE_INSET_MM
 export const LABEL_FORM_CODE = 'FPS/PD/07-13.01'
 const DOT_MM = 25.4 / 300 // jeden punkt głowicy 300 dpi
-const QR_MAX_MM = 30
 const SERIES_BOX_COUNT = 8
 const BARCODE_MAX_MM = 33.5
 // Seria jest na dole etykiety (lewy dolny róg), jak najdalej od kodu QR (prawy górny róg) - czytnik nie łapie
-// wtedy obu kodów naraz. Szerokość pola na kod kreskowy + serię (wnętrze ramki NR SERII) i szerokość znaku
-// serii (Consolas 20 pt).
-const SERIES_ROW_MM = 58
-const SERIES_CHAR_MM = 4
-const BARCODE_HEIGHT_MM = 9
+// wtedy obu kodów naraz.
 
 export function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -268,17 +293,21 @@ interface LabelItem {
 }
 
 /** Dolne pole etykiety: kod kreskowy (tylko seria) i seria dużym tekstem; bez serii - puste kratki. */
-export function seriesRowHtml(series: string | null): string {
+export function seriesRowHtml(series: string | null, size: LabelSize = '100x80'): string {
   if (!series) return `<div class="series-boxes">${'<i></i>'.repeat(SERIES_BOX_COUNT)}</div>`
   // Kod kreskowy dostaje miejsce, które zostaje obok tekstu serii - tekst nigdy nie jest ucinany.
-  const barcode = code128Svg(series, Math.min(BARCODE_MAX_MM, SERIES_ROW_MM - [...series].length * SERIES_CHAR_MM), BARCODE_HEIGHT_MM, 6)
-  return `<div class="series-row">${barcode ? `<div class="bc">${barcode}</div>` : ''}<div class="series-val">${escapeHtml(series)}</div></div>`
+  const spec = LABEL_SIZES[size]
+  const length = [...series].length
+  const long = length >= spec.seriesLongFrom
+  const textWidth = length * (long ? spec.seriesLongChar : spec.seriesChar)
+  const barcode = code128Svg(series, Math.min(BARCODE_MAX_MM, spec.seriesRow - textWidth), spec.barcodeHeight, 6)
+  return `<div class="series-row">${barcode ? `<div class="bc">${barcode}</div>` : ''}<div class="series-val${long ? ' long' : ''}">${escapeHtml(series)}</div></div>`
 }
 
-function labelHtml(job: JobLabelData, { labelNo, series, qr, operatorName, createdAt, shift, copy }: LabelItem): string {
+function labelHtml(job: JobLabelData, { labelNo, series, qr, operatorName, createdAt, shift, copy }: LabelItem, size: LabelSize): string {
   const e = escapeHtml
   const { date, time } = formatLabelDateTime(createdAt)
-  const seriesHtml = seriesRowHtml(series)
+  const seriesHtml = seriesRowHtml(series, size)
   const name = job.assortment_name.trim()
   const v = (value: string) => `<div class="v${value.length > 11 ? ' sm' : ''}">${e(value)}</div>`
   return `<section class="label">
@@ -291,7 +320,7 @@ function labelHtml(job: JobLabelData, { labelNo, series, qr, operatorName, creat
   <div class="product"><div class="pname"><div class="cap">NAZWA WYROBU</div><span${name.length > 18 ? ' class="long"' : ''}>${e(name)}</span></div><b>${job.multiplier} szt.</b></div>
   <div class="main">
     <div class="left">
-      <div class="op"><div class="cap">OPERATOR — CZYTELNY PODPIS</div><div class="v">${e(operatorName)}</div><div class="line"></div></div>
+      <div class="op"><div class="cap">OPERATOR — CZYTELNY PODPIS</div><div class="v${size === '80x60' && operatorName.length > 22 ? ' sm' : ''}">${e(operatorName)}</div><div class="line"></div></div>
       <div class="grid">
         <div class="w6"><div class="cap">NR ZLECENIA</div>${v(job.order_number)}</div>
         <div class="w6 r"><div class="cap">AUTOMAT</div>${v(machineDesignation(job.machineCode, job.machineName))}</div>
@@ -318,12 +347,13 @@ export function buildJobLabelsHtml(
   job: JobLabelData, components: LabelComponent[], from = 1, to = job.label_count,
   rotation: LabelRotation = 0, containers: LabelContainer[] = []
 ): string {
+  const size = machineLabelSize(job.machineCode)
   const range = normalizeLabelRange(from, to, job.label_count)
   const byLabel = new Map(containers.map(c => [c.label_no, c]))
   const qrCache = new Map<string, string>()
   const qrFor = (text: string) => {
     let svg = qrCache.get(text)
-    if (!svg) { svg = qrSvg(text, QR_MAX_MM); qrCache.set(text, svg) }
+    if (!svg) { svg = qrSvg(text, LABEL_SIZES[size].qrMax); qrCache.set(text, svg) }
     return svg
   }
   const labels: string[] = []
@@ -338,18 +368,47 @@ export function buildJobLabelsHtml(
       createdAt: c ? c.created_at : null,
       shift: c?.shift_type ?? '',
       copy: c?.copy
-    })}</div>`)
+    }, size)}</div>`)
   }
-  return labelDocumentHtml(`Etykiety ${job.order_number}`, labels, rotation)
+  return labelDocumentHtml(`Etykiety ${job.order_number}`, labels, rotation, size)
 }
 
-/** Dokument do druku: strony <div class="page"> z gotowymi etykietami 100 x 80 mm i wspólnym stylem. */
-export function labelDocumentHtml(title: string, labels: string[], rotation: LabelRotation = 0): string {
+// Te same pola co na 100 x 80 mm, tylko ciaśniej. Reguły nadpisują wspólny styl.
+const LABEL_80X60_CSS = `
+  .label { padding: 1.1mm 1.5mm; gap: 0.8mm; border-width: 0.5mm; }
+  header { gap: 1.8mm; height: 7mm; padding-bottom: 0.8mm; border-bottom-width: 0.5mm; }
+  .logo { width: 19mm; }
+  .doc b { font-size: 6.5pt; letter-spacing: 0; } .doc span { font-size: 6pt; }
+  .copy { font-size: 8pt; border-width: 0.4mm; padding: 0 0.8mm; letter-spacing: 0; }
+  .no span { font-size: 5pt; letter-spacing: 0.1mm; } .no b { font-size: 12pt; } .no small { font-size: 7.5pt; }
+  .pname span { font-size: 12pt; } .pname span.long { font-size: 10.5pt; }
+  .product b { font-size: 11pt; padding: 0.3mm 1.6mm; }
+  .cap { font-size: 5pt; letter-spacing: 0.1mm; }
+  .main { gap: 1.2mm; }
+  .left { gap: 0.8mm; }
+  .op { flex: 1; height: auto; padding: 0.4mm 1mm; border-width: 0.4mm; } .op .line { margin-bottom: 0.6mm; }
+  .grid { border-width: 0.3mm; }
+  .grid > div { padding: 0.3mm 0.9mm; min-height: 6.4mm; }
+  .v { font-size: 9pt; } .v.sm { font-size: 7.5pt; line-height: 1.4; }
+  .qr { width: 26.2mm; } .qcap { font-size: 5pt; letter-spacing: 0; margin-top: -1mm; line-height: 1; }
+  .bottom { gap: 1.2mm; }
+  .series { border-width: 0.6mm; padding: 0.4mm 1mm 0.5mm; }
+  .series-row { gap: 1.5mm; padding-left: 0; }
+  .series-val { font-size: 18pt; } .series-val.long { font-size: 14.5pt; }
+  .series-boxes { gap: 0.6mm; margin-top: 0.3mm; } .series-boxes i { height: 7.5mm; }
+  .kj { width: 23mm; border-width: 0.4mm; padding: 0.4mm 1mm; }
+`
+
+/** Dokument do druku: strony <div class="page"> z gotowymi etykietami i wspólnym stylem. */
+export function labelDocumentHtml(title: string, labels: string[], rotation: LabelRotation = 0, size: LabelSize = '100x80'): string {
+  const { width, height } = LABEL_SIZES[size]
+  const contentW = width - SAFE_INSET_MM
+  const contentH = height - SAFE_INSET_MM
   const rotated = rotation !== 0
-  const pageW = rotated ? LABEL_HEIGHT_MM : LABEL_WIDTH_MM
-  const pageH = rotated ? LABEL_WIDTH_MM : LABEL_HEIGHT_MM
-  const transform = rotation === 90 ? `translateX(${CONTENT_H}mm) rotate(90deg)`
-    : rotation === 270 ? `translateY(${CONTENT_W}mm) rotate(-90deg)` : 'none'
+  const pageW = rotated ? height : width
+  const pageH = rotated ? width : height
+  const transform = rotation === 90 ? `translateX(${contentH}mm) rotate(90deg)`
+    : rotation === 270 ? `translateY(${contentW}mm) rotate(-90deg)` : 'none'
   return `<!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>
@@ -358,7 +417,7 @@ export function labelDocumentHtml(title: string, labels: string[], rotation: Lab
   html, body { background: #fff; color: #000; font-family: 'Segoe UI', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .page { width: ${pageW - SAFE_INSET_MM}mm; height: ${pageH - SAFE_INSET_MM}mm; overflow: hidden; position: relative; page-break-after: always; break-after: page; }
   .page:last-child { page-break-after: auto; break-after: auto; }
-  .label { position: absolute; top: 0; left: 0; transform-origin: 0 0; transform: ${transform}; width: ${CONTENT_W}mm; height: ${CONTENT_H}mm; padding: 1.8mm 2.2mm; display: flex; flex-direction: column; gap: 1.3mm; overflow: hidden; border: 0.6mm solid #000; }
+  .label { position: absolute; top: 0; left: 0; transform-origin: 0 0; transform: ${transform}; width: ${contentW}mm; height: ${contentH}mm; padding: 1.8mm 2.2mm; display: flex; flex-direction: column; gap: 1.3mm; overflow: hidden; border: 0.6mm solid #000; }
   header { display: flex; align-items: center; gap: 3mm; border-bottom: 0.7mm solid #000; padding-bottom: 1.3mm; height: 10.5mm; flex: none; }
   .logo { width: 27mm; height: auto; display: block; flex: none; }
   .doc { display: flex; flex-direction: column; line-height: 1.15; white-space: nowrap; } .doc b { font-size: 8pt; letter-spacing: 0.2mm; } .doc span { font-size: 7pt; }
@@ -385,7 +444,7 @@ export function labelDocumentHtml(title: string, labels: string[], rotation: Lab
   .bottom { flex: 1; display: flex; gap: 2mm; min-height: 0; }
   .op { border: 0.6mm solid #000; padding: 0.8mm 1.4mm; display: flex; flex-direction: column; height: 13mm; flex: none; } .op .line { margin-top: auto; border-bottom: 0.3mm dashed #000; margin-bottom: 0.8mm; }
   .kj { width: 31mm; border: 0.6mm solid #000; padding: 0.8mm 1.4mm; }
-  @media screen { body { background: #888; padding: 8mm; } .page { background: #fff; margin: 0 auto 6mm; } }
+${size === '80x60' ? LABEL_80X60_CSS : ''}  @media screen { body { background: #888; padding: 8mm; } .page { background: #fff; margin: 0 auto 6mm; } }
 </style></head><body>
 ${labels.join('\n')}
 </body></html>`

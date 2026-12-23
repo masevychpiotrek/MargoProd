@@ -1,6 +1,6 @@
 # Drukowanie etykiet wyrobu (FPS/PD/07-13.01) na drukarkach TSC
 
-MargoLine drukuje etykiety wyrobu (pojemnika) zlecenia IS PRO (100 × 80 mm, 300 dpi) przez zwykłe okno
+MargoLine drukuje etykiety wyrobu (pojemnika) zlecenia IS PRO (100 × 80 mm, Automat 3 — 80 × 60 mm, 300 dpi) przez zwykłe okno
 druku przeglądarki. Drukarka TSC jest podłączona przez USB i obsługiwana przez sterownik Windows,
 więc nie trzeba instalować żadnego agenta.
 
@@ -77,6 +77,10 @@ Zabezpieczenia przed duplikatami (baza, migracja 088):
 Przycisk **Drukuj etykiety (TSC)**: *Zlecenia produkcyjne* → szczegóły zlecenia. Etykiety rozpoczętych
 pojemników mają ich serię i są drukowane jako „KOPIA”; pozostałe mają puste kratki serii do wpisania ręcznie.
 
+Rozmiar etykiety zależy od automatu: **Automat 3 (kod A3) — 80 × 60 mm**, pozostałe — 100 × 80 mm (stała
+`MACHINE_LABEL_SIZES` w `src/lib/labelPrint.ts`). Pola są te same, na mniejszej etykiecie tylko ciaśniej. Rozmiar
+dotyczy też wydruków kierownika dla zleceń tego automatu. Rolka i papier w sterowniku muszą mieć ten sam rozmiar.
+
 Układ etykiety „ETYKIETA WYROBU” (FPS/PD/07-13.01):
 - nagłówek: logo Margomed, nazwa i symbol formularza, numer etykiety `n / liczba etykiet`, ewentualnie „KOPIA”,
 - NAZWA WYROBU (asortyment) i liczba sztuk w pojemniku (np. `650 szt.`),
@@ -126,8 +130,8 @@ Można wydrukować dowolny zakres numerów, np. ponownie samą etykietę nr 5.
 ## Jednorazowa konfiguracja stanowiska
 
 1. Zainstaluj sterownik TSC (Seagull / TSC Windows Driver) dla modelu drukarki.
-2. *Ustawienia drukarki → Preferencje drukowania → Strona*: utwórz papier **100 × 80 mm**
-   i ustaw go jako domyślny. Orientacja: pozioma szerokość 100 mm (tak jak etykieta w rolce).
+2. *Ustawienia drukarki → Preferencje drukowania → Strona*: utwórz papier **100 × 80 mm** (Automat 3: **80 × 60 mm**)
+   i ustaw go jako domyślny. Orientacja: pozioma szerokość 100 mm / 80 mm (tak jak etykieta w rolce).
 3. *Opcje*: ustaw szybkość, zaczernienie (darkness) i typ nośnika (przerwa / znacznik) tak, jak
    dla obecnych etykiet; wykonaj kalibrację nośnika.
 4. W oknie druku przeglądarki (Chrome/Edge) przy pierwszym wydruku wybierz drukarkę TSC i ustaw:
@@ -139,7 +143,7 @@ Można wydrukować dowolny zakres numerów, np. ponownie samą etykietę nr 5.
 ## Druk od razu po kliknięciu (bez okna druku)
 
 Strona WWW sama nie może pominąć okna druku. Robi to przeglądarka uruchomiona z opcją `--kiosk-printing`:
-drukuje od razu na **domyślną drukarkę Windows**, z jej domyślnymi ustawieniami (papier 100 × 80 mm
+drukuje od razu na **domyślną drukarkę Windows**, z jej domyślnymi ustawieniami (papier w rozmiarze etykiety
 ze sterownika; marginesy i skalę bierze ze strony etykiety).
 
 Na komputerze przy drukarce uruchom raz `scripts/Druk-etykiet-bez-okna.bat`. Skrypt:
@@ -160,7 +164,7 @@ wybierz **Obrót wydruku → 90°** (albo 270°, jeśli etykieta wyjdzie do gór
 Wybór jest zapamiętywany na danym komputerze.
 
 Jeśli wydruk jest przesunięty albo pojawia się pusta etykieta między wydrukami, sprawdź,
-czy rozmiar papieru w sterowniku to dokładnie 100 × 80 mm i czy wykonano kalibrację.
+czy rozmiar papieru w sterowniku to dokładnie rozmiar etykiety (100 × 80 mm, Automat 3: 80 × 60 mm) i czy wykonano kalibrację.
 
 Kod: `src/lib/labelPrint.ts` (kod QR i układ etykiety), `src/components/JobLabelPrint.tsx`,
 test: `node --test tests/label-print.test.mjs`.
