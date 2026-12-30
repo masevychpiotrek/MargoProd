@@ -2,8 +2,9 @@
 //   node scripts/etykiety-pdf-na-sql.mjs "C:/ścieżka/Etykiety.pdf"
 // Każda strona = jedna etykieta. Kod kreskowy strony jest odczytywany i musi zgadzać się z wydrukowaną serią;
 // przy jakiejkolwiek wątpliwości skrypt kończy się błędem i nie tworzy pliku. Wyjątek: strony z pustym polem do wpisania
-// („____”) są pomijane i wypisywane - brakuje na nich serii albo liczby sztuk.
-// Z opcją --wstrzymane przed ścieżką wszystkie pojemniki z PDF dostają status „Wstrzymany” (migracja 104).
+// („____”) i z niepewnym wyrobem („BPP ?”) są pomijane i wypisywane - brakuje na nich serii, wyrobu albo liczby sztuk.
+// Z opcją --wstrzymane przed ścieżką wszystkie pojemniki z PDF dostają status „Wstrzymany” (migracja 104),
+// a z --wstrzymane=SAFETY tylko te, które mają to słowo w nazwie wyrobu.
 //   node scripts/etykiety-pdf-na-sql.mjs --razem supabase/imports/A.sql supabase/imports/B.sql
 // składa migracje 103 i 104 oraz podane pliki w jeden supabase/imports/WSZYSTKO.sql do wklejenia za jednym razem.
 import { execFileSync } from 'node:child_process'
@@ -56,15 +57,23 @@ function decode(bmp) {
 }
 
 /** Ten sam wyrób zapisany na etykietach na dwa sposoby (potwierdzone przez kierownika). */
-const SAME_PRODUCT = { 'Infusion SAFETY 180 cm': 'Infusion Set SAFETY 180 cm' }
+const SAME_PRODUCT = {
+  'Infusion SAFETY 180 cm': 'Infusion Set SAFETY 180 cm',
+  'Infusion Set IS PRO 150 cm': 'IS PRO 150 cm'
+}
+
+/** Serie, na których wyrób wydrukowano ze znakiem zapytania, a kierownik go potwierdził. */
+const CONFIRMED_PRODUCT = { 79127: 'Strzykawka 50 ml Zwykła' }
 
 export function readLabels(pdf, skipped = []) {
   const pages = execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', pdf, '-'], { encoding: 'utf8', maxBuffer: 1 << 28 }).split('\f')
   if (!pages.at(-1).trim()) pages.pop()
   const seen = new Map(), codes = barcodes(pdf, pages.length)
   return pages.flatMap((text, i) => {
-    if (/_{3,}/.test(text)) { skipped.push(`strona ${i + 1}: ${text.replace(/\s+/g, ' ').replace(/(Nr serii \S+).*/, '$1').trim()}`); return [] }
-    const label = parseLabel(text), code = codes[i], page = `Strona ${i + 1}`
+    const label = parseLabel(text)
+    if (/\?/.test(label.product)) label.product = CONFIRMED_PRODUCT[label.series] ?? label.product
+    if (/_{3,}/.test(text) || /\?/.test(label.product)) { skipped.push(`strona ${i + 1}: ${text.replace(/\s+/g, ' ').replace(/(Nr serii \S+).*/, '$1').trim()}`); return [] }
+    const code = codes[i], page = `Strona ${i + 1}`
     label.product = SAME_PRODUCT[label.product] ?? label.product
     // Na etykiecie wyrobu tekst serii bywa rozbity - tam źródłem jest kod kreskowy, a tekst musi go zawierać.
     const series = label.series ?? (code && text.includes(code) ? code : null)
@@ -76,15 +85,16 @@ export function readLabels(pdf, skipped = []) {
   })
 }
 
-export function importSql(source, labels, skipped = [], held = false) {
+export function importSql(source, labels, skipped = [], held = false) { // held: true = wszystkie, tekst = wyroby z tym słowem w nazwie
+  const onHold = labels.filter(l => held === true || (held && l.product.includes(held)))
   const q = v => v == null ? 'NULL' : `'${v.replace(/'/g, "''")}'`
   // Etykiety wgrane wcześniej pod starą nazwą: zmieniamy nazwę, zamiast dodawać drugi raz.
   const rename = Object.entries(SAME_PRODUCT).filter(([, to]) => labels.some(l => l.product === to)).map(([from, to]) => `UPDATE inventory_labels l SET product = ${q(to)} WHERE product = ${q(from)}
   AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = ${q(to)} AND x.order_number IS NOT DISTINCT FROM l.order_number);
 UPDATE inventory_items i SET product = ${q(to)} FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = ${q(from)};
 `).join('')
-  const holds = held ? `INSERT INTO inventory_holds (series_number, order_number, source) VALUES
-${labels.map(l => `  (${q(l.series)}, ${q(l.order_number)}, ${q(source)})`).join(',\n')}
+  const holds = onHold.length ? `INSERT INTO inventory_holds (series_number, order_number, source) VALUES
+${onHold.map(l => `  (${q(l.series)}, ${q(l.order_number)}, ${q(source)})`).join(',\n')}
 ON CONFLICT DO NOTHING;
 ` : ''
   return `-- ${source}: ${labels.length} etykiet, razem ${labels.reduce((n, l) => n + l.quantity, 0)} szt. Uruchom w Supabase SQL Editor (po migracji ${held ? '104' : '103'}).
@@ -104,8 +114,8 @@ ${before}${calls.join('\nUNION ALL\n')};
 `)
     process.exit()
   }
-  const held = process.argv.includes('--wstrzymane')
-  for (const pdf of process.argv.slice(2).filter(a => a !== '--wstrzymane')) {
+  const option = process.argv.find(a => a.startsWith('--wstrzymane')), held = option ? option.split('=')[1] || true : false
+  for (const pdf of process.argv.slice(2).filter(a => a !== option)) {
     const skipped = [], labels = readLabels(pdf, skipped), name = basename(pdf).replace(/\.pdf$/i, '')
     mkdirSync('supabase/imports', { recursive: true })
     const out = `supabase/imports/${name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}.sql`

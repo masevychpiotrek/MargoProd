@@ -25,6 +25,7 @@ async function setup(options) {
   const session = (await q(`SELECT * FROM inventory_start('')`))[0]
   return {
     db, q, session,
+    run: sql => db.exec(sql).then(r => r.at(-1).rows), // jak SQL Editor: cały plik, wynik ostatniego polecenia
     scan: (code, person = 'Jan', { kind = null, order = null, id = randomUUID() } = {}) =>
       q('SELECT inventory_scan($1,$2,$3,$4,$5,$6) AS r', [session.id, id, code, kind, order, person]).then(r => r[0].r),
     summary: () => q('SELECT inventory_summary($1) AS r', [session.id]).then(r => r[0].r)
@@ -154,7 +155,7 @@ test('labels imported from a PDF give product and quantity, without duplicates o
     assert.deepEqual([next.result, next.item.product, next.item.quantity], ['added', 'Strzykawka 50 ml BPP', 763])
 
     const label = (series, product, quantity, order_number = null) => ({ series, product, quantity, order_number })
-    const other = await t.q(importSql("inny'plik.pdf", [label('79912', 'Strzykawka 50 ml BPP', 10), label('39149', 'IS PRO 150 cm', 700, 'Z/60/12/26'), label('STRZ-1', 'Strzykawka', 5)]))
+    const other = await t.run(importSql("inny'plik.pdf", [label('79912', 'Strzykawka 50 ml BPP', 10), label('39149', 'IS PRO 150 cm', 700, 'Z/60/12/26'), label('STRZ-1', 'Strzykawka', 5)]))
     assert.match(other[0].wynik, /KONFLIKT: w bazie jest 728 szt/)
     assert.match(other[1].wynik, /POMINIĘTA/)
     assert.match(other[2].wynik, /uzupełniono/)
@@ -178,7 +179,7 @@ test('the same series on two machines: the person picks, and both containers cou
     const typed = (await t.q(`SELECT id FROM inventory_items WHERE code='39200'`))[0].id
     await t.q('SELECT inventory_items_set($1,$2,$3,$4)', [t.session.id, [typed], 'Air pass', 700])
     const labels = ['39149', '39200'].map(series => ({ series, product: 'Air Pass 150', quantity: 700, order_number: 'Z/07/11/26' }))
-    const imported = await t.q(importSql('air.pdf', labels))
+    const imported = await t.run(importSql('air.pdf', labels))
     assert.match(imported[0].wynik, /dodana; ten sam numer ma też: IS PRO 150 cm Z\/60\/12\/26/)
     assert.equal((await t.scan('39200')).result, 'duplicate', 'ręcznie uzupełniona to ten sam pojemnik')
 
@@ -199,13 +200,13 @@ test('an unknown scan is turned into the picked label, not counted next to it', 
   try {
     await t.scan('39300')
     const two = ['A', 'B'].map(p => ({ series: '39300', product: p, quantity: 5, order_number: null }))
-    await t.q(importSql('a.pdf', [two[0]])) // jedyna możliwość: uzupełniona od razu
+    await t.run(importSql('a.pdf', [two[0]])) // jedyna możliwość: uzupełniona od razu
     assert.equal((await t.summary()).incomplete, 0)
-    await t.q(importSql('b.pdf', [two[1]]))
+    await t.run(importSql('b.pdf', [two[1]]))
     const asked = await t.scan('39300')
     assert.deepEqual(asked.options.map(o => [o.product, o.counted]).sort(), [['A', true], ['B', false]])
     await t.scan('39301')
-    await t.q(importSql('c.pdf', two.map(l => ({ ...l, series: '39302' }))))
+    await t.run(importSql('c.pdf', two.map(l => ({ ...l, series: '39302' }))))
     await t.q(`UPDATE inventory_items SET code='39302', item_key='K:39302' WHERE code='39301'`) // nieznana sprzed importu obu
     const pick = (await t.scan('39302')).options.find(o => o.product === 'B').choice
     assert.equal((await t.scan('39302', 'Jan', { kind: pick })).result, 'completed')
@@ -223,14 +224,24 @@ test('the one-paste file installs migration 103 and imports every label exactly 
   try {
     const all = fs.readFileSync(new URL('../supabase/imports/WSZYSTKO.sql', import.meta.url), 'utf8')
     const rows = (await t.db.exec(all)).at(-1).rows
-    assert.deepEqual([rows.length, rows.filter(r => r.wynik.startsWith('dodana')).length, rows.reduce((n, r) => n + r.sztuk, 0)], [198, 198, 135560])
+    assert.deepEqual([rows.length, rows.filter(r => r.wynik.startsWith('dodana')).length, rows.reduce((n, r) => n + r.sztuk, 0)], [311, 311, 201816])
     assert.ok((await t.db.exec(all)).at(-1).rows.every(r => r.wynik.startsWith('już była')))
     assert.equal((await t.scan('79421')).item.product, 'Strzykawka 50 ml Zwykła')
     assert.equal((await t.scan('38925')).item.quantity, 700)
     const safety = (await t.scan('31504')).item
     assert.deepEqual([safety.product, safety.status], ['Infusion Set SAFETY 180 cm', 'held'])
     assert.equal((await t.scan('79401')).item.status, 'released')
-    assert.deepEqual(await t.q('SELECT count(*)::int AS n, count(DISTINCT source)::int AS s FROM inventory_holds'), [{ n: 93, s: 1 }])
+    assert.deepEqual(await t.q('SELECT count(*)::int AS n, count(DISTINCT source)::int AS s FROM inventory_holds'), [{ n: 104, s: 2 }])
+    assert.deepEqual((({ product, status }) => [product, status])((await t.scan('29427')).item), ['Infusion Set SAFETY 180 cm', 'held'])
+    assert.equal((await t.scan('25550')).item.status, 'released')
+    assert.equal((await t.scan('Z/31/07/25/96/01/04')).item.product, 'IS PRO 150 cm', 'nazwa jak w zleceniach')
+    for (const code of ['Z/24/03/25/96/11/02', 'Z/11/08/25/D/4/2']) {
+      const parsed = lib.parseInventoryScan(code)
+      assert.deepEqual(parsed, { ok: true, code, kind: null, order: null })
+      const { result, item } = await t.scan(parsed.code)
+      assert.deepEqual([result, item.quantity, item.status], ['added', 650, 'released'])
+      assert.equal((await t.scan(code)).result, 'duplicate')
+    }
   } finally { await t.db.close() }
 })
 
@@ -239,7 +250,7 @@ test('held containers: by series and order, in the open count too, also under th
   try {
     const label = (series, product, order_number) => ({ series, product, quantity: 650, order_number })
     const OLD = 'Infusion SAFETY 180 cm', NEW = 'Infusion Set SAFETY 180 cm', ORDER = 'Z/52/06/26'
-    await t.q(importSql('s.pdf', [label('29512', OLD, ORDER)])) // wgrane wcześniej pod starą nazwą
+    await t.run(importSql('s.pdf', [label('29512', OLD, ORDER)])) // wgrane wcześniej pod starą nazwą
     assert.equal((await t.scan('29512')).item.status, 'released')
     await t.scan('29513') // nieznany, czeka na uzupełnienie
     await t.scan('39150') // zestaw ze zlecenia Z/60/12/26, ten sam numer co wstrzymany
