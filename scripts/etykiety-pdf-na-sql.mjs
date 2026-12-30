@@ -56,10 +56,14 @@ function decode(bmp) {
   return null
 }
 
-/** Ten sam wyrób zapisany na etykietach na dwa sposoby (potwierdzone przez kierownika). */
+/** Nazwa na etykiecie → nazwa w systemie (src/lib/productionJobs.ts); potwierdzone przez kierownika. */
 const SAME_PRODUCT = {
-  'Infusion SAFETY 180 cm': 'Infusion Set SAFETY 180 cm',
-  'Infusion Set IS PRO 150 cm': 'IS PRO 150 cm'
+  'Infusion SAFETY 180 cm': 'IS PRO SAFETY 180 cm',
+  'Infusion Set SAFETY 180 cm': 'IS PRO SAFETY 180 cm',
+  'Infusion Set Air Pass 150 cm': 'IS PRO AIR PASS 150 cm',
+  'Infusion Set Air Pass 180 cm': 'IS PRO AIR PASS 180 cm',
+  'Infusion Set IS PRO 150 cm': 'IS PRO 150 cm',
+  'Infusion Set IS PRO 180 cm': 'IS PRO 180 cm'
 }
 
 /** Serie, na których wyrób wydrukowano ze znakiem zapytania, a kierownik go potwierdził. */

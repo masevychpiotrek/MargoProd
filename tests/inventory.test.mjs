@@ -228,11 +228,13 @@ test('the one-paste file installs migration 103 and imports every label exactly 
     assert.ok((await t.db.exec(all)).at(-1).rows.every(r => r.wynik.startsWith('już była')))
     assert.equal((await t.scan('79421')).item.product, 'Strzykawka 50 ml Zwykła')
     assert.equal((await t.scan('38925')).item.quantity, 700)
+    assert.equal((await t.scan('38925')).item.product, 'IS PRO AIR PASS 150 cm')
+    assert.deepEqual(await t.q(`SELECT product FROM inventory_labels WHERE product LIKE 'Infusion%'`), [])
     const safety = (await t.scan('31504')).item
-    assert.deepEqual([safety.product, safety.status], ['Infusion Set SAFETY 180 cm', 'held'])
+    assert.deepEqual([safety.product, safety.status], ['IS PRO SAFETY 180 cm', 'held'])
     assert.equal((await t.scan('79401')).item.status, 'released')
     assert.deepEqual(await t.q('SELECT count(*)::int AS n, count(DISTINCT source)::int AS s FROM inventory_holds'), [{ n: 104, s: 2 }])
-    assert.deepEqual((({ product, status }) => [product, status])((await t.scan('29427')).item), ['Infusion Set SAFETY 180 cm', 'held'])
+    assert.deepEqual((({ product, status }) => [product, status])((await t.scan('29427')).item), ['IS PRO SAFETY 180 cm', 'held'])
     assert.equal((await t.scan('25550')).item.status, 'released')
     assert.equal((await t.scan('Z/31/07/25/96/01/04')).item.product, 'IS PRO 150 cm', 'nazwa jak w zleceniach')
     for (const code of ['Z/24/03/25/96/11/02', 'Z/11/08/25/D/4/2']) {
@@ -249,7 +251,7 @@ test('held containers: by series and order, in the open count too, also under th
   const t = await setup()
   try {
     const label = (series, product, order_number) => ({ series, product, quantity: 650, order_number })
-    const OLD = 'Infusion SAFETY 180 cm', NEW = 'Infusion Set SAFETY 180 cm', ORDER = 'Z/52/06/26'
+    const OLD = 'Infusion SAFETY 180 cm', NEW = 'IS PRO SAFETY 180 cm', ORDER = 'Z/52/06/26'
     await t.run(importSql('s.pdf', [label('29512', OLD, ORDER)])) // wgrane wcześniej pod starą nazwą
     assert.equal((await t.scan('29512')).item.status, 'released')
     await t.scan('29513') // nieznany, czeka na uzupełnienie
