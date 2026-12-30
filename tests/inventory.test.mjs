@@ -275,3 +275,20 @@ test('held containers: by series and order, in the open count too, also under th
     assert.equal((await t.scan('29512')).item.status, 'released', 'zdjęcie wstrzymania')
   } finally { await t.db.close() }
 })
+
+test('containers saved under a cut-off code are repaired without counting twice', async () => {
+  const t = await setup()
+  const repair = async () => t.run(fs.readFileSync(new URL('../supabase/imports/NAPRAWA_uciete_kody.sql', import.meta.url), 'utf8'))
+  try {
+    await t.scan('/25/96/11/02')
+    assert.match((await repair())[0].wynik, /BRAK ETYKIETY/)
+    await t.run(fs.readFileSync(new URL('../supabase/imports/WSZYSTKO.sql', import.meta.url), 'utf8'))
+    await t.scan('/25/96/11/03'); await t.scan('Z/24/03/25/96/11/03'); await t.scan('79708')
+    const rows = await repair()
+    assert.deepEqual(rows.map(r => [r.pelny_kod, r.sztuk, r.wynik.split(':')[0]]), [['Z/24/03/25/96/11/02', 650, 'poprawiony'], ['Z/24/03/25/96/11/03', 650, 'usunięty']])
+    assert.deepEqual((await t.scan('Z/24/03/25/96/11/02')).result, 'duplicate')
+    assert.deepEqual((await t.q('SELECT code, quantity FROM inventory_items ORDER BY code')), [
+      { code: '79708', quantity: null }, { code: 'Z/24/03/25/96/11/02', quantity: 650 }, { code: 'Z/24/03/25/96/11/03', quantity: 650 }])
+    assert.deepEqual(await repair(), [])
+  } finally { await t.db.close() }
+})
