@@ -18,6 +18,7 @@ const OperatorPassword   = lazy(() => import('@/pages/operator/Password'))
 const OperatorProductionOrders = lazy(() => import('@/pages/operator/ProductionOrders'))
 const OperatorChambers = lazy(() => import('@/pages/operator/Chambers'))
 const ManagerChambers = lazy(() => import('@/pages/manager/Chambers'))
+const ManagerInventory = lazy(() => import('@/pages/manager/Inventory'))
 const ManagerDashboard   = lazy(() => import('@/pages/manager/Dashboard'))
 const ManagerOperators   = lazy(() => import('@/pages/manager/Operators'))
 const ManagerDayReport   = lazy(() => import('@/pages/manager/DayReport'))
@@ -263,6 +264,10 @@ const router = createBrowserRouter([
       {
         path: 'manager/traceability',
         element: <RequireAuth roles={['manager', 'admin', 'viewer']}><Wrap><ManagerTraceability /></Wrap></RequireAuth>
+      },
+      {
+        path: 'manager/inventory',
+        element: <RequireAuth roles={['manager', 'admin']}><Wrap><ManagerInventory /></Wrap></RequireAuth>
       },
       {
         path: 'manager/chambers',
