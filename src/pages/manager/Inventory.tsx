@@ -4,7 +4,7 @@ import DrenBarcodeScanner from '@/components/DrenBarcodeScanner'
 import ScanField from '@/components/manager/ScanField'
 import { useInventoryQueue } from '@/hooks/useInventoryQueue'
 import {
-  newId, parseInventoryScan, type InventoryItem, type InventoryKind, type InventorySession, type InventorySummary
+  newId, parseInventoryScan, type InventoryItem, type InventoryOption, type InventorySession, type InventorySummary
 } from '@/lib/inventory'
 import { ScanBurstDetector } from '@/lib/semiProductScan'
 import { supabase } from '@/lib/supabase'
@@ -19,6 +19,9 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('pl-PL', { hour: 
 const dateTime = (iso: string) => new Date(iso).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' })
 const itemName = (i: InventoryItem) => i.product ?? 'Nieznany wyrób'
 const itemCode = (i: InventoryItem) => i.code ?? 'bez kodu'
+// Baza sprzed migracji 103 nie podaje listy: tam numer mógł się powtórzyć tylko między wyrobem a komorą.
+const DEFAULT_OPTIONS: InventoryOption[] = [['kit', 'Wyrób'], ['chamber', 'Komora']]
+  .map(([choice, product]) => ({ choice, product, quantity: null, order_number: null, counted: false }))
 const KIND_LABEL: Record<InventoryItem['kind'], string> = { kit: 'Pojemnik wyrobu', chamber: 'Komora', other: 'Inny kod', manual: 'Dodane ręcznie' }
 
 type Tone = 'ok' | 'warn' | 'error'
@@ -178,7 +181,7 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
   const [recent, setRecent] = useState<InventoryItem[]>([])
   const [missing, setMissing] = useState<InventoryItem[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [ambiguous, setAmbiguous] = useState<string[]>([])
+  const [ambiguous, setAmbiguous] = useState<{ code: string; options: InventoryOption[] }[]>([])
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [form, setForm] = useState<{ key: number; ids: string[]; item?: InventoryItem } | null>(null)
   const [camera, setCamera] = useState(false)
@@ -225,8 +228,8 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
 
   const queue = useInventoryQueue((scan, result) => {
     if (result.result === 'ambiguous') {
-      setAmbiguous(list => list.includes(result.code) ? list : [...list, result.code])
-      show({ tone: 'error', title: 'WYBIERZ RODZAJ', code: result.code, text: 'Ten numer ma i wyrób, i komora. Wskaż poniżej, co skanujesz.' })
+      setAmbiguous(list => [...list.filter(a => a.code !== result.code), { code: result.code, options: result.options ?? DEFAULT_OPTIONS }])
+      show({ tone: 'error', title: 'WYBIERZ WYRÓB', code: result.code, text: 'Ten numer mają różne pojemniki. Wskaż poniżej ten, który trzymasz.' })
       return
     }
     const { item } = result
@@ -278,8 +281,8 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
     return () => { window.removeEventListener('focus', update); window.removeEventListener('blur', update) }
   }, [])
 
-  const chooseKind = (code: string, kind: InventoryKind) => {
-    setAmbiguous(list => list.filter(c => c !== code))
+  const chooseKind = (code: string, kind: string) => {
+    setAmbiguous(list => list.filter(a => a.code !== code))
     push({ id: newId(), session: session.id, code, kind, order: null, person })
   }
   const run = async (action: () => PromiseLike<{ error: { message: string } | null }>): Promise<string | null> => {
@@ -355,12 +358,16 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
         ) : <p className="text-sm text-green-300">{queue.pending ? `Wysyłanie: ${queue.pending}` : 'Wszystko zapisane'}</p>}
         <ScanField paused={formOpen || camera} onScan={handleValue} />
         {result ?? <div className="rounded-2xl border-2 border-dashed border-navy-600 p-6 text-center text-lg text-navy-200">Skanuj etykiety jedna po drugiej: kod kreskowy albo QR. Nie trzeba nic klikać.</div>}
-        {ambiguous.map(code => (
-          <div key={code} role="group" aria-label={`Wybierz rodzaj ${code}`} className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-red-500 p-3">
+        {ambiguous.map(({ code, options }) => (
+          <div key={code} role="group" aria-label={`Wybierz wyrób ${code}`} className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-red-500 p-3">
             <span className="mr-auto font-mono text-xl font-bold text-white">{code}</span>
-            <button onClick={() => chooseKind(code, 'kit')} className="btn-primary">Wyrób</button>
-            <button onClick={() => chooseKind(code, 'chamber')} className="btn-primary">Komora</button>
-            <button onClick={() => setAmbiguous(list => list.filter(c => c !== code))} className="btn-secondary">Pomiń</button>
+            {options.map(o => (
+              <button key={o.choice} onClick={() => chooseKind(code, o.choice)} className={cn(o.counted ? 'btn-secondary' : 'btn-primary', 'flex-col !gap-0 text-left')}>
+                <span>{o.product ?? 'Nieznany wyrób'}{o.quantity ? ` · ${num(o.quantity)} szt.` : ''}</span>
+                {(o.order_number || o.counted) && <span className="text-xs opacity-80">{[o.order_number, o.counted && 'już policzony'].filter(Boolean).join(' · ')}</span>}
+              </button>
+            ))}
+            <button onClick={() => setAmbiguous(list => list.filter(a => a.code !== code))} className="btn-secondary">Pomiń</button>
           </div>
         ))}
       </section>

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import ts from 'typescript'
 import { inventoryDb, operator } from './inventory-db.mjs'
+import { importSql, parseLabel } from '../scripts/etykiety-pdf-na-sql.mjs'
 
 const nodeRequire = createRequire(import.meta.url)
 function load(path) {
@@ -138,4 +139,93 @@ test('both people join one session; closing blocks writes; only managers have ac
 test('works before the chamber migration (101) is installed', async () => {
   const t = await setup({ chambers: false })
   try { assert.equal((await t.scan('04101')).item.product, 'IS PRO 150 cm') } finally { await t.db.close() }
+})
+
+test('labels imported from a PDF give product and quantity, without duplicates or overwriting', async () => {
+  const t = await setup()
+  try {
+    // Zeskanowane przed importem: numer jak seria i kod o innym kształcie.
+    await t.scan('79912'); await t.scan('STRZ-1')
+    const file = fs.readFileSync(new URL('../supabase/imports/Strzykawki_50ml_BPP_80x60.sql', import.meta.url), 'utf8')
+    assert.deepEqual((await t.q(file)).map(r => r.wynik), ['dodana, uzupełniono zeskanowaną', 'dodana', 'dodana', 'dodana'])
+    assert.deepEqual((await t.q(file)).map(r => r.wynik), Array(4).fill('już była'))
+    assert.equal((await t.scan('79912')).result, 'duplicate')
+    const next = await t.scan('79911', 'Ewa')
+    assert.deepEqual([next.result, next.item.product, next.item.quantity], ['added', 'Strzykawka 50 ml BPP', 763])
+
+    const label = (series, product, quantity, order_number = null) => ({ series, product, quantity, order_number })
+    const other = await t.q(importSql("inny'plik.pdf", [label('79912', 'Strzykawka 50 ml BPP', 10), label('39149', 'IS PRO 150 cm', 700, 'Z/60/12/26'), label('STRZ-1', 'Strzykawka', 5)]))
+    assert.match(other[0].wynik, /KONFLIKT: w bazie jest 728 szt/)
+    assert.match(other[1].wynik, /POMINIĘTA/)
+    assert.match(other[2].wynik, /uzupełniono/)
+    assert.equal((await t.scan('STRZ-1')).result, 'duplicate')
+    assert.equal((await t.scan('39149')).item.product, 'IS PRO 150 cm')
+    assert.deepEqual((await t.summary()).products.find(p => p.product === 'Strzykawka 50 ml BPP'), { product: 'Strzykawka 50 ml BPP', packages: 2, pieces: 1491 })
+  } finally { await t.db.close() }
+})
+
+test('label text is parsed for both label layouts', () => {
+  assert.deepEqual(parseLabel('Strzykawka 50 ml     BPP\n\nMASA NETTO  LICZBA SZTUK\n\n21 kg     1 728 szt.\n\n   Nr serii 79912\n\nBroniek  28.12.2026'),
+    { series: '79912', product: 'Strzykawka 50 ml BPP', quantity: 1728, order_number: null })
+  assert.deepEqual(parseLabel('ETYKIETA WYROBU\n / 195\nNAZWA WYROBU\n      700 szt.\nIS PRO 150 cm\nNR ZLECENIA  AUTOMAT\nZ/60/12/26  EW/MA/03\n  39149'),
+    { series: null, product: 'IS PRO 150 cm', quantity: 700, order_number: 'Z/60/12/26' })
+})
+
+test('the same series on two machines: the person picks, and both containers count once', async () => {
+  const t = await setup()
+  try {
+    await t.scan('39200') // nieznana przed importem, uzupełniona ręcznie inną nazwą
+    const typed = (await t.q(`SELECT id FROM inventory_items WHERE code='39200'`))[0].id
+    await t.q('SELECT inventory_items_set($1,$2,$3,$4)', [t.session.id, [typed], 'Air pass', 700])
+    const labels = ['39149', '39200'].map(series => ({ series, product: 'Air Pass 150', quantity: 700, order_number: 'Z/07/11/26' }))
+    const imported = await t.q(importSql('air.pdf', labels))
+    assert.match(imported[0].wynik, /dodana; ten sam numer ma też: IS PRO 150 cm Z\/60\/12\/26/)
+    assert.equal((await t.scan('39200')).result, 'duplicate', 'ręcznie uzupełniona to ten sam pojemnik')
+
+    const asked = await t.scan('39149')
+    assert.equal(asked.result, 'ambiguous')
+    assert.deepEqual(asked.options.map(o => [o.product, o.counted]), [['IS PRO 150 cm', false], ['Air Pass 150', false]])
+    const air = asked.options[1].choice
+    assert.equal((await t.scan('39149', 'Jan', { kind: air })).item.product, 'Air Pass 150')
+    assert.equal((await t.scan('39149', 'Ewa', { kind: air })).result, 'duplicate')
+    assert.deepEqual((await t.scan('39149')).options.map(o => o.counted), [false, true])
+    assert.equal((await t.scan('39149', 'Ewa', { kind: 'kit', order: 'Z/60/12/26' })).result, 'added', 'QR wskazuje zlecenie bez pytania')
+    assert.equal((await t.summary()).packages, 3)
+  } finally { await t.db.close() }
+})
+
+test('an unknown scan is turned into the picked label, not counted next to it', async () => {
+  const t = await setup()
+  try {
+    await t.scan('39300')
+    const two = ['A', 'B'].map(p => ({ series: '39300', product: p, quantity: 5, order_number: null }))
+    await t.q(importSql('a.pdf', [two[0]])) // jedyna możliwość: uzupełniona od razu
+    assert.equal((await t.summary()).incomplete, 0)
+    await t.q(importSql('b.pdf', [two[1]]))
+    const asked = await t.scan('39300')
+    assert.deepEqual(asked.options.map(o => [o.product, o.counted]).sort(), [['A', true], ['B', false]])
+    await t.scan('39301')
+    await t.q(importSql('c.pdf', two.map(l => ({ ...l, series: '39302' }))))
+    await t.q(`UPDATE inventory_items SET code='39302', item_key='K:39302' WHERE code='39301'`) // nieznana sprzed importu obu
+    const pick = (await t.scan('39302')).options.find(o => o.product === 'B').choice
+    assert.equal((await t.scan('39302', 'Jan', { kind: pick })).result, 'completed')
+    assert.deepEqual([(await t.summary()).packages, (await t.summary()).incomplete], [2, 0])
+  } finally { await t.db.close() }
+})
+
+test('the order number before the quantity is not glued to it', () => {
+  assert.deepEqual(parseLabel('Infusion Set Air Pass 150 cm\n\nNR ZLECENIA  LICZBA SZTUK\n\nZ/07/11/26   700 szt.\n\nAut4  Nr serii 38925   03.11.2026\n\n   Nr etykiety 15'),
+    { series: '38925', product: 'Infusion Set Air Pass 150 cm', quantity: 700, order_number: 'Z/07/11/26' })
+})
+
+test('the one-paste file installs migration 103 and imports every label exactly once', async () => {
+  const t = await setup()
+  try {
+    const all = fs.readFileSync(new URL('../supabase/imports/WSZYSTKO.sql', import.meta.url), 'utf8')
+    const rows = (await t.db.exec(all)).at(-1).rows
+    assert.deepEqual([rows.length, rows.filter(r => r.wynik.startsWith('dodana')).length, rows.reduce((n, r) => n + r.sztuk, 0)], [105, 105, 75110])
+    assert.ok((await t.db.exec(all)).at(-1).rows.every(r => r.wynik.startsWith('już była')))
+    assert.equal((await t.scan('79421')).item.product, 'Strzykawka 50 ml Zwykła')
+    assert.equal((await t.scan('38925')).item.quantity, 700)
+  } finally { await t.db.close() }
 })

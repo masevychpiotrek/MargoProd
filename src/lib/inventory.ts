@@ -2,6 +2,8 @@
 import { looksLikeSlotCode } from '@/lib/semiProductScan'
 
 export type InventoryKind = 'kit' | 'chamber'
+/** Wybór osoby, gdy jeden numer mają różne pojemniki: 'kit', 'chamber' albo 'label:<id>' (etykieta z importu). */
+export interface InventoryOption { choice: string; product: string | null; quantity: number | null; order_number: string | null; counted: boolean }
 export interface InventorySession { id: string; name: string; started_at: string; closed_at: string | null }
 export interface InventoryItem {
   id: string; session_id: string; kind: InventoryKind | 'other' | 'manual'; code: string | null; product: string | null
@@ -14,7 +16,7 @@ export interface InventorySummary {
 }
 export type InventoryScanResult =
   | { result: 'added' | 'duplicate' | 'completed'; item: InventoryItem }
-  | { result: 'ambiguous'; code: string }
+  | { result: 'ambiguous'; code: string; options?: InventoryOption[] }
   | { result: 'closed' }
 
 export type ParsedScan = { ok: true; code: string; kind: InventoryKind | null; order: string | null } | { ok: false; message: string }
@@ -54,7 +56,7 @@ export function scanIdleDelay(value: string, elapsedMs: number): number | null {
 }
 
 /** Skan czekający na wysłanie. `id` nadaje urządzenie, więc ponowna wysyłka po zerwaniu sieci nie liczy się drugi raz. */
-export interface QueuedScan { id: string; session: string; code: string; kind: InventoryKind | null; order: string | null; person: string }
+export interface QueuedScan { id: string; session: string; code: string; kind: string | null; order: string | null; person: string }
 
 const QUEUE_KEY = 'margoline.inventoryQueue'
 type Store = Pick<Storage, 'getItem' | 'setItem'>

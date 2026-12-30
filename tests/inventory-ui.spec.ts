@@ -79,9 +79,16 @@ test('scans survive lost Wi-Fi, a lost reply and a page reload', async ({ browse
 
 test('unknown codes, shared numbers, extra cartons and a scan during editing', async ({ browser }) => {
   const db = await inventoryDb()
+  await db.query(`SELECT * FROM inventory_labels_import('t', '[{"series":"39151","product":"Air Pass","quantity":700,"order_number":"Z/07/11/26"}]')`)
   const { page, context } = await device(browser, db, 'Jan')
+  await scan(page, '39151')
+  const choice = page.getByRole('group', { name: 'Wybierz wyrób 39151' })
+  await expect(choice.getByRole('button', { name: /IS PRO 150 cm/ })).toContainText('Z/60/12/26')
+  await page.screenshot({ path: 'test-results/inventory-choice.png', fullPage: true })
+  await choice.getByRole('button', { name: /Air Pass/ }).click()
+  await expect(last(page)).toContainText('Air Pass · 700 szt.')
   await scan(page, '04101')
-  await page.getByRole('group', { name: 'Wybierz rodzaj 04101' }).getByRole('button', { name: 'Komora' }).click()
+  await page.getByRole('group', { name: 'Wybierz wyrób 04101' }).getByRole('button', { name: /Komora/ }).click()
   await expect(last(page)).toContainText('Komora IS PRO · 480 szt.')
   await scan(page, 'DREN-77')
   await page.getByRole('button', { name: 'Zaznacz wszystkie' }).click()

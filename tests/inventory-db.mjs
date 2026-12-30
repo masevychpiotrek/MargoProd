@@ -23,8 +23,10 @@ export async function inventoryDb({ chambers = true } = {}) {
     CREATE TABLE chamber_containers(id uuid DEFAULT gen_random_uuid(), machine_id uuid, series_number text UNIQUE, quantity int);
     INSERT INTO chamber_machine_settings VALUES('${A3}',500);
     INSERT INTO chamber_containers(machine_id, series_number, quantity) VALUES('${A3}','04101',480),('${A3}','04102',null);`)
-  const migration = await readFile(new URL('../supabase/migrations/102_inventory.sql', import.meta.url), 'utf8')
-  await db.exec(migration)
-  await db.exec(migration) // idempotentna
+  for (const name of ['102_inventory', '103_inventory_labels']) {
+    const migration = await readFile(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8')
+    await db.exec(migration)
+    await db.exec(migration) // idempotentna
+  }
   return db
 }
