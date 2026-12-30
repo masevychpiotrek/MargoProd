@@ -129,6 +129,11 @@ test('QR works from slow, stalling, Enter-less and Android scanners', async ({ b
   await page.keyboard.type(QR.slice(0, 60)); await page.waitForTimeout(400); await page.keyboard.type(QR.slice(60))
   await expect(last(page)).toContainText('IS PRO 150 cm · 700 szt.')
   await expect(last(page)).toContainText('39149')
+  // Długi kod ze zlecenia z zacięciem w środku to jeden pojemnik, a nie dwa „inne kody”.
+  await page.keyboard.type('Z/24/03'); await page.waitForTimeout(700); await page.keyboard.type('/25/96/11/02')
+  await expect(last(page)).toContainText('Z/24/03/25/96/11/02')
+  // Sama końcówka (początek zginął w czytniku) nie jest liczona.
+  await scan(page, '/25/96/11/03'); await expect(last(page)).toContainText('NIE POLICZONO')
   // Kod kreskowy bez Entera, z Tabem, wolno z Enterem.
   await scan(page, '39150', null); await expect(last(page)).toContainText('39150')
   await scan(page, '39151', 'Tab'); await expect(last(page)).toContainText('39151')
