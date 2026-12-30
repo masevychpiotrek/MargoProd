@@ -4,7 +4,7 @@ import DrenBarcodeScanner from '@/components/DrenBarcodeScanner'
 import ScanField from '@/components/manager/ScanField'
 import { useInventoryQueue } from '@/hooks/useInventoryQueue'
 import {
-  newId, parseInventoryScan, type InventoryItem, type InventoryOption, type InventorySession, type InventorySummary
+  newId, parseInventoryScan, statusLabel, type InventoryItem, type InventoryOption, type InventorySession, type InventoryStatus, type InventorySummary
 } from '@/lib/inventory'
 import { ScanBurstDetector } from '@/lib/semiProductScan'
 import { supabase } from '@/lib/supabase'
@@ -32,6 +32,11 @@ const LOOK: Record<Tone, string> = {
   ok: 'border-green-500 bg-green-500/15 text-green-300',
   warn: 'border-amber-400 bg-amber-500/15 text-amber-300',
   error: 'border-red-500 bg-red-500/15 text-red-300'
+}
+
+function StatusBadge({ status, big = false }: { status?: InventoryStatus; big?: boolean }) {
+  return <span className={cn('inline-block rounded-lg border font-bold', big ? 'mt-2 px-4 py-1 text-2xl' : 'px-2 py-0.5 text-xs',
+    status === 'held' ? 'border-red-400 bg-red-600 text-white' : 'border-green-500/50 text-green-300')}>{statusLabel(status)}</span>
 }
 
 let audio: AudioContext | null = null
@@ -125,17 +130,18 @@ function SummaryTable({ summary }: { summary: InventorySummary }) {
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead><tr className="border-b border-navy-700 text-left text-xs uppercase text-navy-400">
-          <th className="py-2 pr-3">Wyrób</th><th className="py-2 pr-3 text-right">Opakowania</th><th className="py-2 text-right">Sztuki</th>
+          <th className="py-2 pr-3">Wyrób</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3 text-right">Opakowania</th><th className="py-2 text-right">Sztuki</th>
         </tr></thead>
         <tbody>
           {summary.products.map(p => (
-            <tr key={p.product} className="border-b border-navy-800">
+            <tr key={`${p.product}|${p.status}`} className="border-b border-navy-800">
               <td className="py-2 pr-3 text-white">{p.product}</td>
+              <td className="py-2 pr-3"><StatusBadge status={p.status} /></td>
               <td className="py-2 pr-3 text-right font-mono text-navy-200">{num(p.packages)}</td>
               <td className="py-2 text-right font-mono font-bold text-white">{num(p.pieces)}</td>
             </tr>
           ))}
-          {summary.products.length === 0 && <tr><td colSpan={3} className="py-3 text-navy-400">Nic jeszcze nie policzono.</td></tr>}
+          {summary.products.length === 0 && <tr><td colSpan={4} className="py-3 text-navy-400">Nic jeszcze nie policzono.</td></tr>}
         </tbody>
       </table>
     </div>
@@ -157,14 +163,14 @@ async function exportItems(session: InventorySession) {
     rows.push(...(data ?? []) as InventoryItem[])
     if ((data ?? []).length < 1000) break
   }
-  exportCsv(`${session.name} - lista`, ['Wyrób', 'Seria / kod', 'Rodzaj', 'Zlecenie', 'Sztuk w opakowaniu', 'Opakowania', 'Razem sztuk', 'Skanował(a)', 'Czas'],
-    rows.map(i => [i.product, i.code, KIND_LABEL[i.kind], i.order_number, i.quantity, i.packages, i.quantity == null ? null : i.quantity * i.packages, i.person, dateTime(i.scanned_at)]))
+  exportCsv(`${session.name} - lista`, ['Wyrób', 'Status', 'Seria / kod', 'Rodzaj', 'Zlecenie', 'Sztuk w opakowaniu', 'Opakowania', 'Razem sztuk', 'Skanował(a)', 'Czas'],
+    rows.map(i => [i.product, statusLabel(i.status), i.code, KIND_LABEL[i.kind], i.order_number, i.quantity, i.packages, i.quantity == null ? null : i.quantity * i.packages, i.person, dateTime(i.scanned_at)]))
 }
 
 function ExportButtons({ session, summary, onError }: { session: InventorySession; summary: InventorySummary; onError: (m: string) => void }) {
   return (
     <div className="flex flex-wrap gap-2">
-      <button className="btn-secondary" onClick={() => exportCsv(`${session.name} - podsumowanie`, ['Wyrób', 'Opakowania', 'Sztuki'], summary.products.map(p => [p.product, p.packages, p.pieces]))}>
+      <button className="btn-secondary" onClick={() => exportCsv(`${session.name} - podsumowanie`, ['Wyrób', 'Status', 'Opakowania', 'Sztuki'], summary.products.map(p => [p.product, statusLabel(p.status), p.packages, p.pieces]))}>
         <Download size={16} /> Podsumowanie (Excel)
       </button>
       <button className="btn-secondary" onClick={() => void exportItems(session).catch(e => onError(e instanceof Error ? e.message : 'Eksport się nie udał.'))}>
@@ -320,11 +326,13 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
     else onSessionChanged()
   }
 
+  const held = summary?.products.reduce((n, p) => p.status === 'held' ? n + p.pieces : n, 0) ?? 0
   const result = feedback && (
     <div role="status" aria-label="Ostatni skan" className={cn('rounded-2xl border-4 p-5', LOOK[feedback.tone])}>
       <div className="text-3xl font-black">{feedback.title}</div>
       <div className="break-all font-mono text-4xl font-bold text-white">{feedback.code}</div>
       <div className="mt-1 text-base font-semibold">{feedback.text}</div>
+      {feedback.item && <StatusBadge status={feedback.item.status} big />}
       {feedback.canAddPackage && feedback.item && (
         <button disabled={busy} onClick={() => void addPackage(feedback.item!)} className="btn-secondary mt-3"><Plus size={16} /> To kolejny karton z tym samym kodem: dolicz</button>
       )}
@@ -399,6 +407,7 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
           <div className="flex flex-wrap items-end gap-x-8 gap-y-2">
             <div><div className="text-xs uppercase text-navy-400">Opakowania</div><div className="font-mono text-3xl font-bold text-white">{num(summary.packages)}</div></div>
             <div><div className="text-xs uppercase text-navy-400">Sztuki</div><div className="font-mono text-3xl font-bold text-white">{num(summary.pieces)}</div></div>
+            {held > 0 && <div><div className="text-xs uppercase text-red-300">W tym wstrzymane sztuki</div><div className="font-mono text-3xl font-bold text-red-300">{num(held)}</div></div>}
             {summary.people.map(p => <div key={p.person} className="text-sm text-navy-300">{p.person}: <b className="text-white">{num(p.packages)}</b></div>)}
           </div>
           <SummaryTable summary={summary} />
@@ -416,6 +425,7 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
             <span className="font-mono text-navy-400">{time(i.scanned_at)}</span>
             <span className="break-all font-mono font-bold text-white">{itemCode(i)}</span>
             <span className="text-navy-200">{itemName(i)} · {i.quantity == null ? '?' : num(i.quantity)} szt.{i.packages > 1 ? ` × ${i.packages}` : ''}</span>
+            <StatusBadge status={i.status} />
             <span className="text-navy-400">{i.person}</span>
             <span className="ml-auto flex gap-3">
               <button className="py-1 text-brand underline" onClick={() => setForm({ key: 0, ids: [i.id], item: i })}>Popraw</button>

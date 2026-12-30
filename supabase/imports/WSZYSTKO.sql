@@ -182,7 +182,176 @@ END $$;
 
 COMMIT;
 
+-- Status jakościowy pojemnika w inwentaryzacji: 'released' (Zwolniony, domyślnie) albo 'held' (Wstrzymany).
+-- Wymaga migracji 102 i 103. Nie zmienia produkcji ani zleceń.
+--
+-- Wstrzymane serie są na osobnej liście (seria + zlecenie, bo sam numer może się powtórzyć między automatami).
+-- Status nadaje wyzwalacz, więc działa przy każdym sposobie policzenia pojemnika.
+
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS inventory_holds (
+  id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  series_number  TEXT NOT NULL CHECK (series_number = UPPER(TRIM(series_number))),
+  order_number   TEXT,
+  source         TEXT NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_holds_unique ON inventory_holds(series_number, COALESCE(order_number, ''));
+ALTER TABLE inventory_holds ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS inventory_holds_read ON inventory_holds;
+CREATE POLICY inventory_holds_read ON inventory_holds FOR SELECT USING (auth.uid() IS NOT NULL);
+GRANT SELECT ON inventory_holds TO authenticated;
+
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'released' CHECK (status IN ('released','held'));
+
+-- Gdy zlecenie nie jest znane (seria wpisana ręcznie), wystarczy zgodny numer: lepiej wstrzymać niż zwolnić przez pomyłkę.
+CREATE OR REPLACE FUNCTION inventory_item_status() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  NEW.status := CASE WHEN NEW.kind IN ('kit','other') AND EXISTS (
+    SELECT 1 FROM inventory_holds h WHERE h.series_number = NEW.code
+      AND (h.order_number IS NULL OR NEW.order_number IS NULL OR UPPER(h.order_number) = UPPER(NEW.order_number)))
+    THEN 'held' ELSE 'released' END;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION inventory_item_status() FROM PUBLIC;
+DROP TRIGGER IF EXISTS inventory_item_status ON inventory_items;
+CREATE TRIGGER inventory_item_status BEFORE INSERT OR UPDATE OF code, kind, order_number ON inventory_items
+  FOR EACH ROW EXECUTE FUNCTION inventory_item_status();
+
+-- Zmiana listy od razu poprawia pojemniki już policzone w trwającej inwentaryzacji. Zakończone zostają bez zmian.
+CREATE OR REPLACE FUNCTION inventory_holds_changed() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  UPDATE inventory_items i SET code = i.code FROM inventory_sessions s
+    WHERE s.id = i.session_id AND s.closed_at IS NULL
+      AND i.code = CASE WHEN TG_OP = 'DELETE' THEN OLD.series_number ELSE NEW.series_number END;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION inventory_holds_changed() FROM PUBLIC;
+DROP TRIGGER IF EXISTS inventory_holds_changed ON inventory_holds;
+CREATE TRIGGER inventory_holds_changed AFTER INSERT OR DELETE ON inventory_holds
+  FOR EACH ROW EXECUTE FUNCTION inventory_holds_changed();
+
+-- Jak w migracji 102, ale zwolnione i wstrzymane sztuki tego samego wyrobu są osobno.
+CREATE OR REPLACE FUNCTION inventory_summary(p_session UUID) RETURNS JSONB
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  WITH i AS (SELECT * FROM inventory_items WHERE session_id = p_session)
+  SELECT jsonb_build_object(
+    'packages', (SELECT COALESCE(SUM(packages), 0) FROM i),
+    'pieces', (SELECT COALESCE(SUM(packages::bigint * quantity), 0) FROM i WHERE product IS NOT NULL),
+    'incomplete', (SELECT COUNT(*) FROM i WHERE product IS NULL OR quantity IS NULL),
+    'products', (SELECT COALESCE(jsonb_agg(x ORDER BY x.product, x.status DESC), '[]'::jsonb) FROM (
+      SELECT product, status, SUM(packages) AS packages, SUM(packages::bigint * quantity) AS pieces
+      FROM i WHERE product IS NOT NULL AND quantity IS NOT NULL GROUP BY product, status) x),
+    'people', (SELECT COALESCE(jsonb_agg(x ORDER BY x.person), '[]'::jsonb) FROM (
+      SELECT person, SUM(packages) AS packages FROM i GROUP BY person) x))
+$$;
+
+COMMIT;
+
 -- ═══ Etykiety ═══ (jeden SELECT, bo SQL Editor pokazuje tylko ostatni wynik)
+UPDATE inventory_labels l SET product = 'Infusion Set SAFETY 180 cm' WHERE product = 'Infusion SAFETY 180 cm'
+  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = 'Infusion Set SAFETY 180 cm' AND x.order_number IS NOT DISTINCT FROM l.order_number);
+UPDATE inventory_items i SET product = 'Infusion Set SAFETY 180 cm' FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = 'Infusion SAFETY 180 cm';
+INSERT INTO inventory_holds (series_number, order_number, source) VALUES
+  ('29512', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29416', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31705', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31701', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29404', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29402', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29403', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29401', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29408', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29407', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29406', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29405', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29412', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29410', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29411', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29409', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29515', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29514', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29511', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29513', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29415', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29509', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29510', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31306', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31305', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31401', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31304', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31405', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31404', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31403', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29413', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31402', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31509', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31507', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31506', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31505', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31409', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31408', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31407', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31406', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29420', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29419', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29418', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29417', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31604', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31603', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31602', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31508', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31601', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31511', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31510', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31512', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31208', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31209', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31207', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31206', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29424', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29423', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29422', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29421', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29432', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29431', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29430', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31213', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29429', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31212', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31210', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31211', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31201', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30811', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30810', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30809', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30804', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30802', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30803', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30801', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30806', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30807', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30805', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31214', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31301', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('30808', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29508', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31303', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29436', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29435', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29434', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('29433', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31202', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31203', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31204', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31205', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf'),
+  ('31504', 'Z/52/06/26', 'Safety_180cm_95_80x60.pdf')
+ON CONFLICT DO NOTHING;
 SELECT * FROM inventory_labels_import('Etykiety_50ml_25_szt_80x60.pdf', '[
   {"series":"79911","product":"Strzykawka 50 ml BPP","quantity":763,"order_number":null},
   {"series":"79912","product":"Strzykawka 50 ml BPP","quantity":728,"order_number":null},
@@ -295,4 +464,100 @@ SELECT * FROM inventory_labels_import('Strzykawki_50ml_zbiorcze_80x60.pdf', '[
   {"series":"79420","product":"Strzykawka 50 ml Zwykła","quantity":780,"order_number":null},
   {"series":"79419","product":"Strzykawka 50 ml Zwykła","quantity":798,"order_number":null},
   {"series":"79421","product":"Strzykawka 50 ml Zwykła","quantity":798,"order_number":null}
+]'::jsonb)
+UNION ALL
+SELECT * FROM inventory_labels_import('Safety_180cm_95_80x60.pdf', '[
+  {"series":"29512","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29416","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31705","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31701","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29404","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29402","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29403","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29401","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29408","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29407","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29406","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29405","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29412","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29410","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29411","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29409","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29515","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29514","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29511","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29513","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29415","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29509","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29510","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31306","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31305","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31401","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31304","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31405","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31404","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31403","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29413","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31402","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31509","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31507","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31506","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31505","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31409","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31408","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31407","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31406","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29420","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29419","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29418","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29417","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31604","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31603","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31602","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31508","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31601","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31511","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31510","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31512","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31208","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31209","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31207","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31206","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29424","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29423","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29422","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29421","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29432","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29431","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29430","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31213","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29429","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31212","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31210","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31211","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31201","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30811","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30810","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30809","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30804","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30802","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30803","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30801","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30806","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30807","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30805","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31214","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31301","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"30808","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29508","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31303","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29436","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29435","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29434","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29433","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31202","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31203","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31204","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31205","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"31504","product":"Infusion Set SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"}
 ]'::jsonb);

@@ -4,14 +4,18 @@ import { looksLikeSlotCode } from '@/lib/semiProductScan'
 export type InventoryKind = 'kit' | 'chamber'
 /** Wybór osoby, gdy jeden numer mają różne pojemniki: 'kit', 'chamber' albo 'label:<id>' (etykieta z importu). */
 export interface InventoryOption { choice: string; product: string | null; quantity: number | null; order_number: string | null; counted: boolean }
+/** Status jakościowy (migracja 104). Bez niej baza go nie podaje, a wstrzymanych jeszcze nie ma. */
+export type InventoryStatus = 'released' | 'held'
+export const statusLabel = (status?: InventoryStatus) => status === 'held' ? 'Wstrzymany' : 'Zwolniony'
 export interface InventorySession { id: string; name: string; started_at: string; closed_at: string | null }
 export interface InventoryItem {
   id: string; session_id: string; kind: InventoryKind | 'other' | 'manual'; code: string | null; product: string | null
   quantity: number | null; packages: number; order_number: string | null; scanned_at: string; person: string
+  status?: InventoryStatus
 }
 export interface InventorySummary {
   packages: number; pieces: number; incomplete: number
-  products: { product: string; packages: number; pieces: number }[]
+  products: { product: string; status?: InventoryStatus; packages: number; pieces: number }[]
   people: { person: string; packages: number }[]
 }
 export type InventoryScanResult =

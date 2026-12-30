@@ -103,7 +103,7 @@ test('a label unknown to the system is counted, then completed by its QR or by h
     assert.equal((await t.scan('karton-a')).result, 'duplicate')
     await t.q('SELECT inventory_add_package($1,1)', [a.item.id])
     await assert.rejects(t.q('SELECT inventory_add_package($1,1)', [a.item.id]), /Zeskanuj kod ponownie/)
-    assert.deepEqual((await t.summary()).products, [{ product: 'Dren', packages: 3, pieces: 3000 }, { product: 'IS PRO 150 cm', packages: 1, pieces: 700 }])
+    assert.deepEqual((await t.summary()).products, [{ product: 'Dren', status: 'released', packages: 3, pieces: 3000 }, { product: 'IS PRO 150 cm', status: 'released', packages: 1, pieces: 700 }])
     assert.equal((await t.q(`SELECT 1 FROM audit_logs WHERE table_name='inventory_items'`)).length, 2)
   } finally { await t.db.close() }
 })
@@ -160,7 +160,7 @@ test('labels imported from a PDF give product and quantity, without duplicates o
     assert.match(other[2].wynik, /uzupełniono/)
     assert.equal((await t.scan('STRZ-1')).result, 'duplicate')
     assert.equal((await t.scan('39149')).item.product, 'IS PRO 150 cm')
-    assert.deepEqual((await t.summary()).products.find(p => p.product === 'Strzykawka 50 ml BPP'), { product: 'Strzykawka 50 ml BPP', packages: 2, pieces: 1491 })
+    assert.deepEqual((await t.summary()).products.find(p => p.product === 'Strzykawka 50 ml BPP'), { product: 'Strzykawka 50 ml BPP', status: 'released', packages: 2, pieces: 1491 })
   } finally { await t.db.close() }
 })
 
@@ -223,9 +223,35 @@ test('the one-paste file installs migration 103 and imports every label exactly 
   try {
     const all = fs.readFileSync(new URL('../supabase/imports/WSZYSTKO.sql', import.meta.url), 'utf8')
     const rows = (await t.db.exec(all)).at(-1).rows
-    assert.deepEqual([rows.length, rows.filter(r => r.wynik.startsWith('dodana')).length, rows.reduce((n, r) => n + r.sztuk, 0)], [105, 105, 75110])
+    assert.deepEqual([rows.length, rows.filter(r => r.wynik.startsWith('dodana')).length, rows.reduce((n, r) => n + r.sztuk, 0)], [198, 198, 135560])
     assert.ok((await t.db.exec(all)).at(-1).rows.every(r => r.wynik.startsWith('już była')))
     assert.equal((await t.scan('79421')).item.product, 'Strzykawka 50 ml Zwykła')
     assert.equal((await t.scan('38925')).item.quantity, 700)
+    const safety = (await t.scan('31504')).item
+    assert.deepEqual([safety.product, safety.status], ['Infusion Set SAFETY 180 cm', 'held'])
+    assert.equal((await t.scan('79401')).item.status, 'released')
+    assert.deepEqual(await t.q('SELECT count(*)::int AS n, count(DISTINCT source)::int AS s FROM inventory_holds'), [{ n: 93, s: 1 }])
+  } finally { await t.db.close() }
+})
+
+test('held containers: by series and order, in the open count too, also under the old product name', async () => {
+  const t = await setup()
+  try {
+    const label = (series, product, order_number) => ({ series, product, quantity: 650, order_number })
+    const OLD = 'Infusion SAFETY 180 cm', NEW = 'Infusion Set SAFETY 180 cm', ORDER = 'Z/52/06/26'
+    await t.q(importSql('s.pdf', [label('29512', OLD, ORDER)])) // wgrane wcześniej pod starą nazwą
+    assert.equal((await t.scan('29512')).item.status, 'released')
+    await t.scan('29513') // nieznany, czeka na uzupełnienie
+    await t.scan('39150') // zestaw ze zlecenia Z/60/12/26, ten sam numer co wstrzymany
+    const sql = importSql('s.pdf', [label('29512', NEW, ORDER), label('29513', NEW, ORDER), label('39149', NEW, 'Z/60/12/26'), label('39150', NEW, ORDER)], [], true)
+    const rows = (await t.db.exec(sql)).at(-1).rows
+    assert.deepEqual(rows.map(r => r.wynik.split(/[;,:]/)[0]), ['już była', 'dodana', 'POMINIĘTA', 'dodana'])
+    assert.deepEqual(await t.q('SELECT code, product, status FROM inventory_items ORDER BY code'), [
+      { code: '29512', product: NEW, status: 'held' }, { code: '29513', product: NEW, status: 'held' }, { code: '39150', product: 'IS PRO 150 cm', status: 'released' }])
+    assert.equal((await t.scan('39149')).item.status, 'held', 'pojemnik z produkcji na liście wstrzymanych')
+    assert.equal((await t.scan('04102')).item.status, 'released')
+    assert.deepEqual((await t.summary()).products.filter(p => p.product === 'IS PRO 150 cm').map(p => [p.status, p.pieces]), [['released', 700], ['held', 700]])
+    await t.q(`DELETE FROM inventory_holds WHERE series_number = '29512'`)
+    assert.equal((await t.scan('29512')).item.status, 'released', 'zdjęcie wstrzymania')
   } finally { await t.db.close() }
 })

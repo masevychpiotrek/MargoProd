@@ -3,8 +3,9 @@
 // Każda strona = jedna etykieta. Kod kreskowy strony jest odczytywany i musi zgadzać się z wydrukowaną serią;
 // przy jakiejkolwiek wątpliwości skrypt kończy się błędem i nie tworzy pliku. Wyjątek: strony z pustym polem do wpisania
 // („____”) są pomijane i wypisywane - brakuje na nich serii albo liczby sztuk.
+// Z opcją --wstrzymane przed ścieżką wszystkie pojemniki z PDF dostają status „Wstrzymany” (migracja 104).
 //   node scripts/etykiety-pdf-na-sql.mjs --razem supabase/imports/A.sql supabase/imports/B.sql
-// składa migrację 103 i podane pliki w jeden supabase/imports/WSZYSTKO.sql do wklejenia za jednym razem.
+// składa migracje 103 i 104 oraz podane pliki w jeden supabase/imports/WSZYSTKO.sql do wklejenia za jednym razem.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,6 +55,9 @@ function decode(bmp) {
   return null
 }
 
+/** Ten sam wyrób zapisany na etykietach na dwa sposoby (potwierdzone przez kierownika). */
+const SAME_PRODUCT = { 'Infusion SAFETY 180 cm': 'Infusion Set SAFETY 180 cm' }
+
 export function readLabels(pdf, skipped = []) {
   const pages = execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', pdf, '-'], { encoding: 'utf8', maxBuffer: 1 << 28 }).split('\f')
   if (!pages.at(-1).trim()) pages.pop()
@@ -61,6 +65,7 @@ export function readLabels(pdf, skipped = []) {
   return pages.flatMap((text, i) => {
     if (/_{3,}/.test(text)) { skipped.push(`strona ${i + 1}: ${text.replace(/\s+/g, ' ').replace(/(Nr serii \S+).*/, '$1').trim()}`); return [] }
     const label = parseLabel(text), code = codes[i], page = `Strona ${i + 1}`
+    label.product = SAME_PRODUCT[label.product] ?? label.product
     // Na etykiecie wyrobu tekst serii bywa rozbity - tam źródłem jest kod kreskowy, a tekst musi go zawierać.
     const series = label.series ?? (code && text.includes(code) ? code : null)
     if (!code || code !== series) throw new Error(`${page}: kod kreskowy „${code}” nie zgadza się z serią „${series}”.`)
@@ -71,29 +76,40 @@ export function readLabels(pdf, skipped = []) {
   })
 }
 
-export function importSql(source, labels, skipped = []) {
-  const q = v => `'${v.replace(/'/g, "''")}'`
-  return `-- ${source}: ${labels.length} etykiet, razem ${labels.reduce((n, l) => n + l.quantity, 0)} szt. Uruchom w Supabase SQL Editor (po migracji 103).
+export function importSql(source, labels, skipped = [], held = false) {
+  const q = v => v == null ? 'NULL' : `'${v.replace(/'/g, "''")}'`
+  // Etykiety wgrane wcześniej pod starą nazwą: zmieniamy nazwę, zamiast dodawać drugi raz.
+  const rename = Object.entries(SAME_PRODUCT).filter(([, to]) => labels.some(l => l.product === to)).map(([from, to]) => `UPDATE inventory_labels l SET product = ${q(to)} WHERE product = ${q(from)}
+  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = ${q(to)} AND x.order_number IS NOT DISTINCT FROM l.order_number);
+UPDATE inventory_items i SET product = ${q(to)} FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = ${q(from)};
+`).join('')
+  const holds = held ? `INSERT INTO inventory_holds (series_number, order_number, source) VALUES
+${labels.map(l => `  (${q(l.series)}, ${q(l.order_number)}, ${q(source)})`).join(',\n')}
+ON CONFLICT DO NOTHING;
+` : ''
+  return `-- ${source}: ${labels.length} etykiet, razem ${labels.reduce((n, l) => n + l.quantity, 0)} szt. Uruchom w Supabase SQL Editor (po migracji ${held ? '104' : '103'}).
 -- Można uruchomić ponownie: nic się nie zdubluje ani nie nadpisze. W wyniku sprawdź kolumnę „wynik”.
-${skipped.map(s => `-- POMINIĘTA ${s}\n`).join('')}SELECT * FROM inventory_labels_import(${q(source)}, ${q(`[\n${labels.map(l => `  ${JSON.stringify(l)}`).join(',\n')}\n]`)}::jsonb);
+${skipped.map(s => `-- POMINIĘTA ${s}\n`).join('')}${rename}${holds}SELECT * FROM inventory_labels_import(${q(source)}, ${q(`[\n${labels.map(l => `  ${JSON.stringify(l)}`).join(',\n')}\n]`)}::jsonb);
 `
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === '--razem') {
     const parts = process.argv.slice(3).map(f => readFileSync(f, 'utf8'))
+    const before = parts.map(p => p.slice(0, p.indexOf('SELECT * FROM')).replace(/^--.*\r?\n/gm, '')).join('')
     const calls = parts.map(p => p.slice(p.indexOf('SELECT * FROM')).trim().replace(/;$/, ''))
-    writeFileSync('supabase/imports/WSZYSTKO.sql', `${readFileSync('supabase/migrations/103_inventory_labels.sql', 'utf8')}
+    writeFileSync('supabase/imports/WSZYSTKO.sql', `${['103_inventory_labels', '104_inventory_status'].map(m => readFileSync(`supabase/migrations/${m}.sql`, 'utf8')).join('\n')}
 -- ═══ Etykiety ═══ (jeden SELECT, bo SQL Editor pokazuje tylko ostatni wynik)
-${calls.join('\nUNION ALL\n')};
+${before}${calls.join('\nUNION ALL\n')};
 `)
     process.exit()
   }
-  for (const pdf of process.argv.slice(2)) {
+  const held = process.argv.includes('--wstrzymane')
+  for (const pdf of process.argv.slice(2).filter(a => a !== '--wstrzymane')) {
     const skipped = [], labels = readLabels(pdf, skipped), name = basename(pdf).replace(/\.pdf$/i, '')
     mkdirSync('supabase/imports', { recursive: true })
     const out = `supabase/imports/${name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}.sql`
-    writeFileSync(out, importSql(basename(pdf), labels, skipped))
+    writeFileSync(out, importSql(basename(pdf), labels, skipped, held))
     console.log(out)
     console.table(labels)
     skipped.forEach(s => console.log('POMINIĘTA', s))
