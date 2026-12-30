@@ -55,6 +55,15 @@ test('a damaged or remapped QR never counts as some other code', () => {
   assert.equal(lib.scanIdleDelay(full, 9000), 900)
 })
 
+test('a long order number is one container and its pieces are never counted', () => {
+  for (const code of ['Z/24/03/25/96/11/02', 'Z/11/08/25/D/4/2']) {
+    assert.equal(lib.parseInventoryScan(code).code, code)
+    assert.equal(lib.scanIdleDelay(code, 9000), 900)
+  }
+  for (const cut of ['Z/24/03', '/25/96/11/02', 'Z/24/03/25', 'Z/24/03/25/96/11/']) assert.equal(lib.parseInventoryScan(cut).ok, false, cut)
+  assert.equal(lib.scanIdleDelay('Z/24/03', 30), 3000)
+})
+
 test('a container counts once, whoever scans it and by whichever code', async () => {
   const t = await setup()
   try {

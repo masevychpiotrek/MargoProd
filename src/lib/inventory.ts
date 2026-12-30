@@ -25,6 +25,9 @@ export type InventoryScanResult =
 
 export type ParsedScan = { ok: true; code: string; kind: InventoryKind | null; order: string | null } | { ok: false; message: string }
 
+/** Długi numer pojemnika ze zlecenia, np. Z/24/03/25/96/11/02 albo Z/11/08/25/D/4/2: zawsze siedem członów. */
+const ORDER_CONTAINER = /^Z(\/[A-Z0-9]+){6}$/i
+
 /** Kod z etykiety: QR komory, QR wyrobu, kod kreskowy serii albo dowolny inny kod. */
 export function parseInventoryScan(raw: string): ParsedScan {
   const text = raw.trim()
@@ -44,6 +47,10 @@ export function parseInventoryScan(raw: string): ParsedScan {
   if (/^ZLEC|^KOMORA IS PRO/i.test(text) || (text.includes(';') && text.includes(':'))) {
     return { ok: false, message: 'Kod QR odczytany niecały, bez numeru serii. Zeskanuj ponownie.' }
   }
+  // Kawałek długiego numeru policzony jako „inny kod” byłby dodatkowym, nieistniejącym pojemnikiem.
+  if (text.startsWith('/') || (/^Z\//i.test(text) && !ORDER_CONTAINER.test(text))) {
+    return { ok: false, message: 'Kod odczytany niecały. Zeskanuj ponownie.' }
+  }
   if (looksLikeSlotCode(text)) return { ok: false, message: 'To etykieta miejsca przy automacie, a nie pojemnika.' }
   if (text.length < 3 || text.length > 200 || /[\x00-\x1f]/.test(text)) return { ok: false, message: 'Nieczytelny kod. Zeskanuj ponownie.' }
   return { ok: true, code: text.toUpperCase(), kind: null, order: null }
@@ -51,11 +58,12 @@ export function parseInventoryScan(raw: string): ParsedScan {
 
 /**
  * Po ilu ms ciszy uznać wpis za cały skan, gdy czytnik nie wysyła Entera. null = to wygląda na ręczne pisanie,
- * czekamy na Enter albo „Dodaj”. Kod QR jest długi i bywa wysyłany z przerwami, więc dostaje więcej czasu.
+ * czekamy na Enter albo „Dodaj”. Kod QR i długi numer ze zlecenia bywają wysyłane z przerwami, więc dostają więcej czasu.
  */
 export function scanIdleDelay(value: string, elapsedMs: number): number | null {
   const text = value.trim()
   if (/^(ZLEC|KOMORA IS)/i.test(text)) return /(SERIA|KOMORY):[^;]+;/i.test(text) ? 900 : 3000
+  if (/^Z\//i.test(text)) return ORDER_CONTAINER.test(text) ? 900 : 3000
   return text.length >= 5 && elapsedMs / text.length <= 80 ? 300 : null
 }
 
