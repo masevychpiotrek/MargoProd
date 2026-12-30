@@ -31,9 +31,26 @@ export function parseInventoryScan(raw: string): ParsedScan {
     if (!series || series === '-') return { ok: false, message: 'Etykieta nie ma numeru serii. Dodaj ten pojemnik przez „Dodaj bez kodu”.' }
     return { ok: true, code: series.toUpperCase(), kind: 'kit', order }
   }
+  // Czytnik z inną klawiaturą potrafi zamienić „:” na inny znak; sama seria jest wtedy nadal czytelna.
+  const loose = /(SER.?KOMORY|SERIA)[^A-Z0-9]{1,2}((?:[A-Z]-)?\d{5,7})(?![A-Z0-9])/i.exec(text)
+  if (loose) return { ok: true, code: loose[2].toUpperCase(), kind: /KOMORY/i.test(loose[1]) ? 'chamber' : 'kit', order: null }
+  // Urwany początek kodu QR: bez serii nie wiadomo, co to za pojemnik, a policzony jako „inny kod” zawyżyłby stan.
+  if (/^ZLEC|^KOMORA IS PRO/i.test(text) || (text.includes(';') && text.includes(':'))) {
+    return { ok: false, message: 'Kod QR odczytany niecały, bez numeru serii. Zeskanuj ponownie.' }
+  }
   if (looksLikeSlotCode(text)) return { ok: false, message: 'To etykieta miejsca przy automacie, a nie pojemnika.' }
   if (text.length < 3 || text.length > 200 || /[\x00-\x1f]/.test(text)) return { ok: false, message: 'Nieczytelny kod. Zeskanuj ponownie.' }
   return { ok: true, code: text.toUpperCase(), kind: null, order: null }
+}
+
+/**
+ * Po ilu ms ciszy uznać wpis za cały skan, gdy czytnik nie wysyła Entera. null = to wygląda na ręczne pisanie,
+ * czekamy na Enter albo „Dodaj”. Kod QR jest długi i bywa wysyłany z przerwami, więc dostaje więcej czasu.
+ */
+export function scanIdleDelay(value: string, elapsedMs: number): number | null {
+  const text = value.trim()
+  if (/^(ZLEC|KOMORA IS)/i.test(text)) return /(SERIA|KOMORY):[^;]+;/i.test(text) ? 900 : 3000
+  return text.length >= 5 && elapsedMs / text.length <= 80 ? 300 : null
 }
 
 /** Skan czekający na wysłanie. `id` nadaje urządzenie, więc ponowna wysyłka po zerwaniu sieci nie liczy się drugi raz. */

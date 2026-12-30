@@ -41,6 +41,18 @@ test('real label codes are recognised; labels without a series and slot labels a
   assert.match(lib.newId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
 })
 
+test('a damaged or remapped QR never counts as some other code', () => {
+  const full = label.jobQrText({ order_number: 'Z/60/12/26' }, '39149', [{ component_label: 'Igła biorcza', is_dren: false, batch_number: '2511', sort_order: 1 }])
+  assert.equal(lib.parseInventoryScan(full).code, '39149')
+  assert.equal(lib.parseInventoryScan(full.replaceAll(':', ';')).code, '39149')
+  assert.equal(lib.parseInventoryScan('KOMORA IS PRO;SER.KOMORY;04101;STRONA;LEWA').kind, 'chamber')
+  for (const cut of [full.slice(0, 12), full.slice(-12), ';Igla:2511;D1L:777']) assert.equal(lib.parseInventoryScan(cut).ok, false, cut)
+  assert.equal(lib.scanIdleDelay('39149', 60), 300)
+  assert.equal(lib.scanIdleDelay('39149', 1500), null, 'ręczne pisanie czeka na Enter')
+  assert.equal(lib.scanIdleDelay(full.slice(0, 12), 30), 3000)
+  assert.equal(lib.scanIdleDelay(full, 9000), 900)
+})
+
 test('a container counts once, whoever scans it and by whichever code', async () => {
   const t = await setup()
   try {

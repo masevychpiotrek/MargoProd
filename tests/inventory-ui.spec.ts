@@ -36,11 +36,8 @@ async function device(browser: Browser, db: any, person: string) {
   await expect(page.getByText('Skanuj etykiety jedna po drugiej')).toBeVisible()
   return { page, net, context }
 }
-/** Czytnik: szybkie znaki + Enter, bez klikania w pole. */
-const scan = (page: Page, code: string) => page.evaluate(value => {
-  const el = document.activeElement ?? document.body
-  for (const key of [...value, 'Enter']) el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
-}, code)
+/** Czytnik jako klawiatura: prawdziwe klawisze, bez klikania w pole. */
+const scan = async (page: Page, code: string, end: string | null = 'Enter') => { await page.keyboard.type(code); if (end) await page.keyboard.press(end) }
 const last = (page: Page) => page.getByRole('status', { name: 'Ostatni skan' })
 
 test('two people scan at once and a container is counted once', async ({ browser }) => {
@@ -103,5 +100,41 @@ test('unknown codes, shared numbers, extra cartons and a scan during editing', a
   await expect(last(page)).toContainText('Razem kartonów z tym kodem: 2')
   await expect(page.getByRole('row', { name: /Dren/ })).toContainText(/2\s?000/)
   await page.screenshot({ path: 'test-results/inventory-mixed.png', fullPage: true })
+  await context.close(); await db.close()
+})
+
+const QR = 'ZLEC:Z/60/12/26;SERIA:39149;Osl.igly:2511;Zatyczka:2512;Igla:2513;Komora:2514;Osl.LL:2515;Lacznik:2516;Regulator:2517;Rolka:2518;Tasma:-;Filtr pow.:2519;Filtr pl.:2520;Rozpuszcz.:-;D1L:777;D1P:777;D2L:778;D2P:778;D3L:779;D3P:779;D4L:780;D4P:780'
+test('QR works from slow, stalling, Enter-less and Android scanners', async ({ browser }) => {
+  const db = await inventoryDb()
+  const { page, context } = await device(browser, db, 'Jan')
+  // Bez Entera, z zacięciem w połowie dłuższym niż dawny limit 60 ms.
+  await page.keyboard.type(QR.slice(0, 60)); await page.waitForTimeout(400); await page.keyboard.type(QR.slice(60))
+  await expect(last(page)).toContainText('IS PRO 150 cm · 700 szt.')
+  await expect(last(page)).toContainText('39149')
+  // Kod kreskowy bez Entera, z Tabem, wolno z Enterem.
+  await scan(page, '39150', null); await expect(last(page)).toContainText('39150')
+  await scan(page, '39151', 'Tab'); await expect(last(page)).toContainText('39151')
+  await page.keyboard.type('04102', { delay: 120 }); await page.keyboard.press('Enter'); await expect(last(page)).toContainText('04102')
+  // Terminal z Androidem wstawia cały tekst naraz, bez zdarzeń klawiszy.
+  await page.keyboard.insertText(QR); await expect(last(page)).toContainText('JUŻ POLICZONE')
+  // Urwany QR nie jest liczony, a fokus na przycisku nie przeszkadza.
+  await page.getByRole('button', { name: 'Podsumowanie (Excel)' }).focus()
+  await scan(page, QR.slice(60)); await expect(last(page)).toContainText('odczytany niecały')
+  await expect(page.getByRole('region', { name: 'Wynik' })).toContainText(/2\s?600/)
+  await page.screenshot({ path: 'test-results/inventory-qr.png', fullPage: true })
+  await context.close(); await db.close()
+})
+
+test('barcode 39123 unknown to the system shows up at once and its QR fills in the product', async ({ browser }) => {
+  const db = await inventoryDb()
+  const { page, context } = await device(browser, db, 'Jan')
+  await scan(page, '39123', null)
+  await expect(last(page)).toContainText('POLICZONE')
+  await expect(last(page)).toContainText('39123')
+  await expect(page.getByRole('region', { name: 'Do uzupełnienia' })).toContainText('39123')
+  await scan(page, QR.replace('39149', '39123'))
+  await expect(last(page)).toContainText('UZUPEŁNIONO')
+  await expect(page.getByRole('region', { name: 'Do uzupełnienia' })).toBeHidden()
+  await expect(page.getByRole('row', { name: /IS PRO 150 cm/ })).toContainText('700')
   await context.close(); await db.close()
 })

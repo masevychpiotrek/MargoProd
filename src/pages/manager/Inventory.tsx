@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Camera, Download, Plus } from 'lucide-react'
 import DrenBarcodeScanner from '@/components/DrenBarcodeScanner'
+import ScanField from '@/components/manager/ScanField'
 import { useInventoryQueue } from '@/hooks/useInventoryQueue'
 import {
   newId, parseInventoryScan, type InventoryItem, type InventoryKind, type InventorySession, type InventorySummary
 } from '@/lib/inventory'
-import { ScanBurstDetector, isEditableTarget } from '@/lib/semiProductScan'
+import { ScanBurstDetector } from '@/lib/semiProductScan'
 import { supabase } from '@/lib/supabase'
 import { exportCsv } from '@/lib/tpmExport'
 import { cn } from '@/lib/utils'
@@ -67,7 +68,7 @@ function useWakeLock() {
   }, [])
 }
 
-/** Wyrób + sztuki; `withPackages` = nowa pozycja bez kodu. Skan w trakcie pisania jest odrzucany (data-scan-guard). */
+/** Wyrób + sztuki; `withPackages` = nowa pozycja bez kodu. Skan w trakcie pisania jest odrzucany. */
 function ItemForm({ title, initial, hints, withPackages = false, onSave, onCancel }: {
   title: string; initial?: InventoryItem; hints: ProductHint[]; withPackages?: boolean
   onSave: (product: string, quantity: number, packages: number) => Promise<string | null>; onCancel: () => void
@@ -93,7 +94,7 @@ function ItemForm({ title, initial, hints, withPackages = false, onSave, onCance
     if (failure) setError(failure)
   }
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" data-scan-guard>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
       <form role="dialog" aria-modal="true" aria-label={title} onSubmit={e => void submit(e)} className="card w-full max-w-md space-y-3">
         <h2 className="text-lg font-bold text-white">{title}</h2>
         <label className="label">Wyrób
@@ -181,14 +182,12 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [form, setForm] = useState<{ key: number; ids: string[]; item?: InventoryItem } | null>(null)
   const [camera, setCamera] = useState(false)
-  const [typed, setTyped] = useState('')
   const [hints, setHints] = useState<ProductHint[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [focused, setFocused] = useState(() => document.hasFocus())
   const cameraLast = useRef({ code: '', at: 0 })
-  const formOpen = useRef(false)
-  formOpen.current = form !== null
+  const formOpen = form !== null
   useWakeLock()
 
   const show = useCallback((f: Feedback) => { beep(f.tone); setFeedback(f) }, [])
@@ -256,31 +255,21 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
     push({ id: newId(), session: session.id, code: parsed.code, kind: parsed.kind, order: parsed.order, person })
   }, [person, push, session.id, show])
 
-  // Czytnik działa jak klawiatura; nasłuch na całej stronie, nie trzeba klikać w pole.
+  // Skan przy otwartym oknie edycji: czyścimy pola i głośno mówimy, że nie policzono.
   useEffect(() => {
+    if (!formOpen) return
     const detector = new ScanBurstDetector()
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || (event.altKey && !event.getModifierState('AltGraph'))) return
-      const editing = isEditableTarget(event.target)
-      if (editing && !formOpen.current) { detector.reset(); return }
-      const at = performance.now()
-      const inBurst = detector.inBurst(at)
-      const value = detector.key(event.key, at)
-      if (value) {
-        event.preventDefault()
-        event.stopPropagation()
-        if (formOpen.current) {
-          // Skan wpadł w otwarty formularz: czyścimy pola i głośno mówimy, że nie policzono.
-          setForm(f => f && { ...f, key: f.key + 1 })
-          show({ tone: 'error', title: 'NIE POLICZONO', code: value.slice(0, 40), text: 'Trwa edycja. Zamknij okno i zeskanuj ponownie.' })
-        } else handleValue(value)
-        return
-      }
-      if (!editing && ((event.key.length === 1 && event.key !== ' ') || inBurst)) event.preventDefault()
+      const value = detector.key(event.key, performance.now())
+      if (!value) return
+      event.preventDefault()
+      event.stopPropagation()
+      setForm(f => f && { ...f, key: f.key + 1 })
+      show({ tone: 'error', title: 'NIE POLICZONO', code: value.slice(0, 40), text: 'Trwa edycja. Zamknij okno i zeskanuj ponownie.' })
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [handleValue, show])
+  }, [formOpen, show])
 
   useEffect(() => {
     const update = () => setFocused(document.hasFocus())
@@ -364,7 +353,8 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
             Czeka na wysłanie: <b>{queue.pending}</b>. Możesz skanować dalej, wyślą się same po powrocie sieci. ({queue.error})
           </p>
         ) : <p className="text-sm text-green-300">{queue.pending ? `Wysyłanie: ${queue.pending}` : 'Wszystko zapisane'}</p>}
-        {result ?? <div className="rounded-2xl border-2 border-dashed border-navy-600 p-6 text-center text-lg text-navy-200">Skanuj etykiety jedna po drugiej. Nie trzeba nic klikać.</div>}
+        <ScanField paused={formOpen || camera} onScan={handleValue} />
+        {result ?? <div className="rounded-2xl border-2 border-dashed border-navy-600 p-6 text-center text-lg text-navy-200">Skanuj etykiety jedna po drugiej: kod kreskowy albo QR. Nie trzeba nic klikać.</div>}
         {ambiguous.map(code => (
           <div key={code} role="group" aria-label={`Wybierz rodzaj ${code}`} className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-red-500 p-3">
             <span className="mr-auto font-mono text-xl font-bold text-white">{code}</span>
@@ -373,10 +363,6 @@ function ScanStation({ session, person, onChangePerson, onSessionChanged }: {
             <button onClick={() => setAmbiguous(list => list.filter(c => c !== code))} className="btn-secondary">Pomiń</button>
           </div>
         ))}
-        <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (typed.trim()) handleValue(typed); setTyped('') }}>
-          <input aria-label="Wpisz serię ręcznie" className="input min-w-0 flex-1 font-mono" placeholder="Nieczytelny kod? Wpisz serię ręcznie" value={typed} onChange={e => setTyped(e.target.value)} />
-          <button className="btn-secondary">Dodaj</button>
-        </form>
       </section>
 
       {error && <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
