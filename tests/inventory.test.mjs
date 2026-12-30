@@ -224,7 +224,7 @@ test('the one-paste file installs migration 103 and imports every label exactly 
   try {
     const all = fs.readFileSync(new URL('../supabase/imports/WSZYSTKO.sql', import.meta.url), 'utf8')
     const rows = (await t.db.exec(all)).at(-1).rows
-    assert.deepEqual([rows.length, rows.filter(r => r.wynik.startsWith('dodana')).length, rows.reduce((n, r) => n + r.sztuk, 0)], [311, 311, 201816])
+    assert.deepEqual([rows.length, rows.filter(r => r.wynik.startsWith('dodana')).length, rows.reduce((n, r) => n + r.sztuk, 0)], [350, 350, 225605])
     assert.ok((await t.db.exec(all)).at(-1).rows.every(r => r.wynik.startsWith('już była')))
     assert.equal((await t.scan('79421')).item.product, 'Strzykawka 50 ml Zwykła')
     assert.equal((await t.scan('38925')).item.quantity, 700)
@@ -233,10 +233,15 @@ test('the one-paste file installs migration 103 and imports every label exactly 
     const safety = (await t.scan('31504')).item
     assert.deepEqual([safety.product, safety.status], ['IS PRO SAFETY 180 cm', 'held'])
     assert.equal((await t.scan('79401')).item.status, 'released')
-    assert.deepEqual(await t.q('SELECT count(*)::int AS n, count(DISTINCT source)::int AS s FROM inventory_holds'), [{ n: 104, s: 2 }])
+    assert.deepEqual(await t.q('SELECT count(*)::int AS n, count(DISTINCT source)::int AS s FROM inventory_holds'), [{ n: 112, s: 3 }])
+    const reworked = (await t.scan('29439')).item
+    assert.deepEqual([reworked.product, reworked.status], ['IS PRO SAFETY 180 cm po przeróbce', 'held'])
+    const two = await t.scan('69701') // dwa różne pojemniki z tym samym numerem
+    assert.deepEqual(two.options.map(o => [o.product, o.quantity]).sort(), [['Strzykawka 100 ml', 485], ['Strzykawka 50 ml PP', 640]])
+    for (const o of two.options) assert.equal((await t.scan('69701', 'Jan', { kind: o.choice })).result, 'added')
     assert.deepEqual((({ product, status }) => [product, status])((await t.scan('29427')).item), ['IS PRO SAFETY 180 cm', 'held'])
     assert.equal((await t.scan('25550')).item.status, 'released')
-    assert.equal((await t.scan('Z/31/07/25/96/01/04')).item.product, 'IS PRO 150 cm', 'nazwa jak w zleceniach')
+    assert.equal((await t.scan('Z/31/07/25/96/01/04')).item.product, 'IS PRO 150 cm Air Stop / Prime Stop')
     for (const code of ['Z/24/03/25/96/11/02', 'Z/11/08/25/D/4/2']) {
       const parsed = lib.parseInventoryScan(code)
       assert.deepEqual(parsed, { ok: true, code, kind: null, order: null })

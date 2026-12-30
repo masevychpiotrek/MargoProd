@@ -367,12 +367,12 @@ UPDATE inventory_items i SET product = 'IS PRO SAFETY 180 cm' FROM inventory_ses
 UPDATE inventory_labels l SET product = 'IS PRO AIR PASS 180 cm' WHERE product = 'Infusion Set Air Pass 180 cm'
   AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = 'IS PRO AIR PASS 180 cm' AND x.order_number IS NOT DISTINCT FROM l.order_number);
 UPDATE inventory_items i SET product = 'IS PRO AIR PASS 180 cm' FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = 'Infusion Set Air Pass 180 cm';
-UPDATE inventory_labels l SET product = 'IS PRO 150 cm' WHERE product = 'Infusion Set IS PRO 150 cm'
-  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = 'IS PRO 150 cm' AND x.order_number IS NOT DISTINCT FROM l.order_number);
-UPDATE inventory_items i SET product = 'IS PRO 150 cm' FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = 'Infusion Set IS PRO 150 cm';
-UPDATE inventory_labels l SET product = 'IS PRO 180 cm' WHERE product = 'Infusion Set IS PRO 180 cm'
-  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = 'IS PRO 180 cm' AND x.order_number IS NOT DISTINCT FROM l.order_number);
-UPDATE inventory_items i SET product = 'IS PRO 180 cm' FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = 'Infusion Set IS PRO 180 cm';
+UPDATE inventory_labels l SET product = 'IS PRO 180 cm Air Stop / Prime Stop' WHERE series_number IN ('Z/24/03/25/96/11/02', 'Z/24/03/25/96/11/03', 'Z/24/03/25/96/11/06', 'Z/24/03/25/96/11/05', 'Z/24/03/25/96/09/04', 'Z/32/07/25/96/05/03') AND product IN ('IS PRO 180 cm', 'Infusion Set IS PRO 180 cm')
+  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = 'IS PRO 180 cm Air Stop / Prime Stop' AND x.order_number IS NOT DISTINCT FROM l.order_number);
+UPDATE inventory_items i SET product = 'IS PRO 180 cm Air Stop / Prime Stop' FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.code IN ('Z/24/03/25/96/11/02', 'Z/24/03/25/96/11/03', 'Z/24/03/25/96/11/06', 'Z/24/03/25/96/11/05', 'Z/24/03/25/96/09/04', 'Z/32/07/25/96/05/03') AND i.product IN ('IS PRO 180 cm', 'Infusion Set IS PRO 180 cm');
+UPDATE inventory_labels l SET product = 'IS PRO 150 cm Air Stop / Prime Stop' WHERE series_number IN ('Z/31/07/25/96/01/04', 'Z/11/08/25/D/4/2', 'Z/11/08/25/D/4/3') AND product IN ('IS PRO 150 cm', 'Infusion Set IS PRO 150 cm')
+  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = 'IS PRO 150 cm Air Stop / Prime Stop' AND x.order_number IS NOT DISTINCT FROM l.order_number);
+UPDATE inventory_items i SET product = 'IS PRO 150 cm Air Stop / Prime Stop' FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.code IN ('Z/31/07/25/96/01/04', 'Z/11/08/25/D/4/2', 'Z/11/08/25/D/4/3') AND i.product IN ('IS PRO 150 cm', 'Infusion Set IS PRO 150 cm');
 INSERT INTO inventory_holds (series_number, order_number, source) VALUES
   ('31501', 'Z/52/06/26', 'MIX_24_80x60.pdf'),
   ('29427', 'Z/52/06/26', 'MIX_24_80x60.pdf'),
@@ -385,6 +385,16 @@ INSERT INTO inventory_holds (series_number, order_number, source) VALUES
   ('31502', 'Z/52/06/26', 'MIX_24_80x60.pdf'),
   ('29504', 'Z/52/06/26', 'MIX_24_80x60.pdf'),
   ('29503', 'Z/52/06/26', 'MIX_24_80x60.pdf')
+ON CONFLICT DO NOTHING;
+INSERT INTO inventory_holds (series_number, order_number, source) VALUES
+  ('29439', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
+  ('29438', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
+  ('29437', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
+  ('29440', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
+  ('29414', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
+  ('29426', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
+  ('29425', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
+  ('29428', 'Z/52/06/26', 'MIX_1303_80x60.pdf')
 ON CONFLICT DO NOTHING;
 SELECT * FROM inventory_labels_import('Etykiety_50ml_25_szt_80x60.pdf', '[
   {"series":"79911","product":"Strzykawka 50 ml BPP","quantity":763,"order_number":null},
@@ -707,13 +717,58 @@ SELECT * FROM inventory_labels_import('MIX_24_80x60.pdf', '[
   {"series":"31502","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
   {"series":"29504","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
   {"series":"29503","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"},
-  {"series":"Z/24/03/25/96/11/02","product":"IS PRO 180 cm","quantity":650,"order_number":"Z/24/03/25"},
-  {"series":"Z/31/07/25/96/01/04","product":"IS PRO 150 cm","quantity":650,"order_number":"Z/31/07/25"},
-  {"series":"Z/24/03/25/96/11/03","product":"IS PRO 180 cm","quantity":650,"order_number":"Z/24/03/25"},
-  {"series":"Z/11/08/25/D/4/2","product":"IS PRO 150 cm","quantity":650,"order_number":"Z/11/08/25"},
-  {"series":"Z/24/03/25/96/11/06","product":"IS PRO 180 cm","quantity":650,"order_number":"Z/24/03/25"},
-  {"series":"Z/24/03/25/96/11/05","product":"IS PRO 180 cm","quantity":650,"order_number":"Z/24/03/25"},
-  {"series":"Z/24/03/25/96/09/04","product":"IS PRO 180 cm","quantity":650,"order_number":"Z/24/03/25"},
-  {"series":"Z/32/07/25/96/05/03","product":"IS PRO 180 cm","quantity":650,"order_number":"Z/32/07/25"},
-  {"series":"Z/11/08/25/D/4/3","product":"IS PRO 150 cm","quantity":650,"order_number":"Z/11/08/25"}
+  {"series":"Z/24/03/25/96/11/02","product":"IS PRO 180 cm Air Stop / Prime Stop","quantity":650,"order_number":"Z/24/03/25"},
+  {"series":"Z/31/07/25/96/01/04","product":"IS PRO 150 cm Air Stop / Prime Stop","quantity":650,"order_number":"Z/31/07/25"},
+  {"series":"Z/24/03/25/96/11/03","product":"IS PRO 180 cm Air Stop / Prime Stop","quantity":650,"order_number":"Z/24/03/25"},
+  {"series":"Z/11/08/25/D/4/2","product":"IS PRO 150 cm Air Stop / Prime Stop","quantity":650,"order_number":"Z/11/08/25"},
+  {"series":"Z/24/03/25/96/11/06","product":"IS PRO 180 cm Air Stop / Prime Stop","quantity":650,"order_number":"Z/24/03/25"},
+  {"series":"Z/24/03/25/96/11/05","product":"IS PRO 180 cm Air Stop / Prime Stop","quantity":650,"order_number":"Z/24/03/25"},
+  {"series":"Z/24/03/25/96/09/04","product":"IS PRO 180 cm Air Stop / Prime Stop","quantity":650,"order_number":"Z/24/03/25"},
+  {"series":"Z/32/07/25/96/05/03","product":"IS PRO 180 cm Air Stop / Prime Stop","quantity":650,"order_number":"Z/32/07/25"},
+  {"series":"Z/11/08/25/D/4/3","product":"IS PRO 150 cm Air Stop / Prime Stop","quantity":650,"order_number":"Z/11/08/25"}
+]'::jsonb)
+UNION ALL
+SELECT * FROM inventory_labels_import('MIXC_Strzykawki_17_80x60.pdf', '[
+  {"series":"76515","product":"Strzykawka 50 ml B","quantity":795,"order_number":null},
+  {"series":"76520","product":"Strzykawka 50 ml B","quantity":795,"order_number":null},
+  {"series":"78902","product":"Strzykawka 50 ml Zwykła","quantity":763,"order_number":null},
+  {"series":"78901","product":"Strzykawka 50 ml Zwykła","quantity":728,"order_number":null},
+  {"series":"78903","product":"Strzykawka 50 ml Zwykła","quantity":728,"order_number":null},
+  {"series":"69604","product":"Strzykawka 100 ml","quantity":427,"order_number":null},
+  {"series":"69603","product":"Strzykawka 100 ml","quantity":407,"order_number":null},
+  {"series":"69602","product":"Strzykawka 100 ml","quantity":466,"order_number":null},
+  {"series":"69601","product":"Strzykawka 100 ml","quantity":407,"order_number":null},
+  {"series":"69610","product":"Strzykawka 100 ml","quantity":446,"order_number":null},
+  {"series":"69609","product":"Strzykawka 100 ml","quantity":427,"order_number":null},
+  {"series":"69608","product":"Strzykawka 100 ml","quantity":427,"order_number":null},
+  {"series":"69607","product":"Strzykawka 100 ml","quantity":446,"order_number":null},
+  {"series":"69606","product":"Strzykawka 100 ml","quantity":446,"order_number":null},
+  {"series":"69913","product":"Strzykawka 100 ml","quantity":427,"order_number":null},
+  {"series":"69912","product":"Strzykawka 100 ml","quantity":407,"order_number":null},
+  {"series":"69605","product":"Strzykawka 100 ml","quantity":466,"order_number":null}
+]'::jsonb)
+UNION ALL
+SELECT * FROM inventory_labels_import('MIX_1303_80x60.pdf', '[
+  {"series":"29439","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29438","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29437","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29440","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29414","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29426","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29425","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"29428","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},
+  {"series":"76916","product":"Strzykawka 50 ml B","quantity":795,"order_number":null},
+  {"series":"76917","product":"Strzykawka 50 ml B","quantity":795,"order_number":null},
+  {"series":"76918","product":"Strzykawka 50 ml B","quantity":795,"order_number":null},
+  {"series":"74908","product":"Strzykawka 50 ml PP","quantity":640,"order_number":null},
+  {"series":"74909","product":"Strzykawka 50 ml PP","quantity":798,"order_number":null},
+  {"series":"69701","product":"Strzykawka 50 ml PP","quantity":640,"order_number":null},
+  {"series":"78904","product":"Strzykawka 50 ml Zwykła","quantity":740,"order_number":null},
+  {"series":"78905","product":"Strzykawka 50 ml Zwykła","quantity":740,"order_number":null},
+  {"series":"78906","product":"Strzykawka 50 ml Zwykła","quantity":740,"order_number":null},
+  {"series":"69329","product":"Strzykawka 100 ml","quantity":436,"order_number":null},
+  {"series":"69330","product":"Strzykawka 100 ml","quantity":436,"order_number":null},
+  {"series":"69331","product":"Strzykawka 100 ml","quantity":436,"order_number":null},
+  {"series":"76915","product":"Strzykawka 50 ml B","quantity":795,"order_number":null},
+  {"series":"76920","product":"Strzykawka 50 ml B","quantity":795,"order_number":null}
 ]'::jsonb);

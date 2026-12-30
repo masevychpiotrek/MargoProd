@@ -60,11 +60,15 @@ function decode(bmp) {
 const SAME_PRODUCT = {
   'Infusion SAFETY 180 cm': 'IS PRO SAFETY 180 cm',
   'Infusion Set SAFETY 180 cm': 'IS PRO SAFETY 180 cm',
+  'IS PRO SAFETY / 180 cm': 'IS PRO SAFETY 180 cm',
   'Infusion Set Air Pass 150 cm': 'IS PRO AIR PASS 150 cm',
   'Infusion Set Air Pass 180 cm': 'IS PRO AIR PASS 180 cm',
   'Infusion Set IS PRO 150 cm': 'IS PRO 150 cm',
   'Infusion Set IS PRO 180 cm': 'IS PRO 180 cm'
 }
+
+/** Wersja wyrobu dopisana na etykiecie pod nazwą: osobny wyrób w inwentaryzacji (decyzja kierownika). */
+const VARIANT = 'Air Stop / Prime Stop'
 
 /** Serie, na których wyrób wydrukowano ze znakiem zapytania, a kierownik go potwierdził. */
 const CONFIRMED_PRODUCT = { 79127: 'Strzykawka 50 ml Zwykła' }
@@ -79,6 +83,8 @@ export function readLabels(pdf, skipped = []) {
     if (/_{3,}/.test(text) || /\?/.test(label.product)) { skipped.push(`strona ${i + 1}: ${text.replace(/\s+/g, ' ').replace(/(Nr serii \S+).*/, '$1').trim()}`); return [] }
     const code = codes[i], page = `Strona ${i + 1}`
     label.product = SAME_PRODUCT[label.product] ?? label.product
+    if (text.includes(VARIANT)) label.product += ` ${VARIANT}`
+    if (/PO PRZERÓBCE/i.test(text)) label.product += ' po przeróbce'
     // Na etykiecie wyrobu tekst serii bywa rozbity - tam źródłem jest kod kreskowy, a tekst musi go zawierać.
     const series = label.series ?? (code && text.includes(code) ? code : null)
     if (!code || code !== series) throw new Error(`${page}: kod kreskowy „${code}” nie zgadza się z serią „${series}”.`)
@@ -97,13 +103,22 @@ export function importSql(source, labels, skipped = [], held = false) { // held:
   AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = ${q(to)} AND x.order_number IS NOT DISTINCT FROM l.order_number);
 UPDATE inventory_items i SET product = ${q(to)} FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = ${q(from)};
 `).join('')
+  // Etykiety z dopiskiem wgrane wcześniej bez niego: poprawiamy po numerze, bo zwykły wyrób ma tę samą nazwę podstawową.
+  const variants = [...new Set(labels.map(l => l.product).filter(p => p.endsWith(VARIANT)))].map(to => {
+    const base = to.slice(0, -VARIANT.length - 1), olds = [base, ...Object.keys(SAME_PRODUCT).filter(k => SAME_PRODUCT[k] === base)].map(q).join(', ')
+    const codes = labels.filter(l => l.product === to).map(l => q(l.series)).join(', ')
+    return `UPDATE inventory_labels l SET product = ${q(to)} WHERE series_number IN (${codes}) AND product IN (${olds})
+  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = ${q(to)} AND x.order_number IS NOT DISTINCT FROM l.order_number);
+UPDATE inventory_items i SET product = ${q(to)} FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.code IN (${codes}) AND i.product IN (${olds});
+`
+  }).join('')
   const holds = onHold.length ? `INSERT INTO inventory_holds (series_number, order_number, source) VALUES
 ${onHold.map(l => `  (${q(l.series)}, ${q(l.order_number)}, ${q(source)})`).join(',\n')}
 ON CONFLICT DO NOTHING;
 ` : ''
   return `-- ${source}: ${labels.length} etykiet, razem ${labels.reduce((n, l) => n + l.quantity, 0)} szt. Uruchom w Supabase SQL Editor (po migracji ${held ? '104' : '103'}).
 -- Można uruchomić ponownie: nic się nie zdubluje ani nie nadpisze. W wyniku sprawdź kolumnę „wynik”.
-${skipped.map(s => `-- POMINIĘTA ${s}\n`).join('')}${rename}${holds}SELECT * FROM inventory_labels_import(${q(source)}, ${q(`[\n${labels.map(l => `  ${JSON.stringify(l)}`).join(',\n')}\n]`)}::jsonb);
+${skipped.map(s => `-- POMINIĘTA ${s}\n`).join('')}${rename}${variants}${holds}SELECT * FROM inventory_labels_import(${q(source)}, ${q(`[\n${labels.map(l => `  ${JSON.stringify(l)}`).join(',\n')}\n]`)}::jsonb);
 `
 }
 
