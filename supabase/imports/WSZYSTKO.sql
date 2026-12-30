@@ -386,15 +386,26 @@ INSERT INTO inventory_holds (series_number, order_number, source) VALUES
   ('29504', 'Z/52/06/26', 'MIX_24_80x60.pdf'),
   ('29503', 'Z/52/06/26', 'MIX_24_80x60.pdf')
 ON CONFLICT DO NOTHING;
+DELETE FROM inventory_holds WHERE (series_number, order_number) IN (('29439', 'Z/52/06/26'), ('29438', 'Z/52/06/26'), ('29437', 'Z/52/06/26'), ('29440', 'Z/52/06/26'), ('29414', 'Z/52/06/26'), ('29426', 'Z/52/06/26'), ('29425', 'Z/52/06/26'), ('29428', 'Z/52/06/26'));
+UPDATE inventory_labels l SET product = 'IS PRO SAFETY 180 cm' WHERE product = 'Infusion SAFETY 180 cm'
+  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = 'IS PRO SAFETY 180 cm' AND x.order_number IS NOT DISTINCT FROM l.order_number);
+UPDATE inventory_items i SET product = 'IS PRO SAFETY 180 cm' FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = 'Infusion SAFETY 180 cm';
+UPDATE inventory_labels l SET product = 'IS PRO SAFETY 180 cm' WHERE product = 'Infusion Set SAFETY 180 cm'
+  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = 'IS PRO SAFETY 180 cm' AND x.order_number IS NOT DISTINCT FROM l.order_number);
+UPDATE inventory_items i SET product = 'IS PRO SAFETY 180 cm' FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = 'Infusion Set SAFETY 180 cm';
+UPDATE inventory_labels l SET product = 'IS PRO SAFETY 180 cm' WHERE product = 'IS PRO SAFETY / 180 cm'
+  AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = 'IS PRO SAFETY 180 cm' AND x.order_number IS NOT DISTINCT FROM l.order_number);
+UPDATE inventory_items i SET product = 'IS PRO SAFETY 180 cm' FROM inventory_sessions s WHERE s.id = i.session_id AND s.closed_at IS NULL AND i.product = 'IS PRO SAFETY / 180 cm';
 INSERT INTO inventory_holds (series_number, order_number, source) VALUES
-  ('29439', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29438', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29437', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29440', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29414', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29426', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29425', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29428', 'Z/52/06/26', 'MIX_1303_80x60.pdf')
+  ('29209', 'Z/55/05/26', 'NOWY_Safety_9_80x60.pdf'),
+  ('29210', 'Z/55/05/26', 'NOWY_Safety_9_80x60.pdf'),
+  ('29211', 'Z/55/05/26', 'NOWY_Safety_9_80x60.pdf'),
+  ('29212', 'Z/55/05/26', 'NOWY_Safety_9_80x60.pdf'),
+  ('29301', 'Z/55/05/26', 'NOWY_Safety_9_80x60.pdf'),
+  ('29302', 'Z/55/05/26', 'NOWY_Safety_9_80x60.pdf'),
+  ('29303', 'Z/55/05/26', 'NOWY_Safety_9_80x60.pdf'),
+  ('29304', 'Z/55/05/26', 'NOWY_Safety_9_80x60.pdf'),
+  ('31302', 'Z/52/06/26', 'NOWY_Safety_9_80x60.pdf')
 ON CONFLICT DO NOTHING;
 SELECT * FROM inventory_labels_import('Etykiety_50ml_25_szt_80x60.pdf', '[
   {"series":"79911","product":"Strzykawka 50 ml BPP","quantity":763,"order_number":null},
@@ -771,4 +782,16 @@ SELECT * FROM inventory_labels_import('MIX_1303_80x60.pdf', '[
   {"series":"69331","product":"Strzykawka 100 ml","quantity":436,"order_number":null},
   {"series":"76915","product":"Strzykawka 50 ml B","quantity":795,"order_number":null},
   {"series":"76920","product":"Strzykawka 50 ml B","quantity":795,"order_number":null}
+]'::jsonb)
+UNION ALL
+SELECT * FROM inventory_labels_import('NOWY_Safety_9_80x60.pdf', '[
+  {"series":"29209","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/55/05/26"},
+  {"series":"29210","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/55/05/26"},
+  {"series":"29211","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/55/05/26"},
+  {"series":"29212","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/55/05/26"},
+  {"series":"29301","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/55/05/26"},
+  {"series":"29302","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/55/05/26"},
+  {"series":"29303","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/55/05/26"},
+  {"series":"29304","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/55/05/26"},
+  {"series":"31302","product":"IS PRO SAFETY 180 cm","quantity":650,"order_number":"Z/52/06/26"}
 ]'::jsonb);

@@ -18,8 +18,8 @@ import zxing from '@zxing/library'
 export function parseLabel(text) {
   const lines = text.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
   const all = lines.join('\n')
-  // Z tekstu przed scaleniem odstępów: „Z/07/11/26   700 szt.” to 700, a „1 728 szt.” to 1728.
-  const quantity = Number(/(?<![\d/.]|\d )(\d{1,3}(?: \d{3})+|\d+) ?szt\./.exec(text)?.[1].replace(/ /g, ''))
+  // Bez numeru zlecenia (stoi tuż przed sztukami) i z tekstu przed scaleniem odstępów: „Z/07/11/26   700 szt.” to 700, a „1 728 szt.” to 1728.
+  const quantity = Number(/(?<![\d/.]|\d )(\d{1,3}(?: \d{3})+|\d+) ?szt\./.exec(text.replace(/Z\/\d+\/\d{2}\/\d{2}(?!\/)/g, '|'))?.[1].replace(/ /g, ''))
   const order_number = /\bZ\/\d+\/\d{2}\/\d{2}\b/.exec(all)?.[0] ?? null
   if (/ETYKIETA WYROBU/.test(all)) {
     const at = lines.findIndex(l => /NAZWA WYROBU/.test(l))
@@ -67,6 +67,9 @@ const SAME_PRODUCT = {
   'Infusion Set IS PRO 180 cm': 'IS PRO 180 cm'
 }
 
+/** Pojemniki po przeróbce: osobny wyrób, zawsze zwolnione, także gdy reszta jest wstrzymana (decyzja kierownika). */
+const REWORKED = ' po przeróbce'
+
 /** Wersja wyrobu dopisana na etykiecie pod nazwą: osobny wyrób w inwentaryzacji (decyzja kierownika). */
 const VARIANT = 'Air Stop / Prime Stop'
 
@@ -84,7 +87,7 @@ export function readLabels(pdf, skipped = []) {
     const code = codes[i], page = `Strona ${i + 1}`
     label.product = SAME_PRODUCT[label.product] ?? label.product
     if (text.includes(VARIANT)) label.product += ` ${VARIANT}`
-    if (/PO PRZERÓBCE/i.test(text)) label.product += ' po przeróbce'
+    if (/PO PRZERÓBCE/i.test(text)) label.product += REWORKED
     // Na etykiecie wyrobu tekst serii bywa rozbity - tam źródłem jest kod kreskowy, a tekst musi go zawierać.
     const series = label.series ?? (code && text.includes(code) ? code : null)
     if (!code || code !== series) throw new Error(`${page}: kod kreskowy „${code}” nie zgadza się z serią „${series}”.`)
@@ -96,8 +99,10 @@ export function readLabels(pdf, skipped = []) {
 }
 
 export function importSql(source, labels, skipped = [], held = false) { // held: true = wszystkie, tekst = wyroby z tym słowem w nazwie
-  const onHold = labels.filter(l => held === true || (held && l.product.includes(held)))
+  const onHold = labels.filter(l => !l.product.endsWith(REWORKED) && (held === true || (held && l.product.includes(held))))
+  const reworked = labels.filter(l => l.product.endsWith(REWORKED))
   const q = v => v == null ? 'NULL' : `'${v.replace(/'/g, "''")}'`
+  const release = reworked.length ? `DELETE FROM inventory_holds WHERE (series_number, order_number) IN (${reworked.map(l => `(${q(l.series)}, ${q(l.order_number)})`).join(', ')});\n` : ''
   // Etykiety wgrane wcześniej pod starą nazwą: zmieniamy nazwę, zamiast dodawać drugi raz.
   const rename = Object.entries(SAME_PRODUCT).filter(([, to]) => labels.some(l => l.product === to)).map(([from, to]) => `UPDATE inventory_labels l SET product = ${q(to)} WHERE product = ${q(from)}
   AND NOT EXISTS (SELECT 1 FROM inventory_labels x WHERE x.series_number = l.series_number AND x.product = ${q(to)} AND x.order_number IS NOT DISTINCT FROM l.order_number);
@@ -118,7 +123,7 @@ ON CONFLICT DO NOTHING;
 ` : ''
   return `-- ${source}: ${labels.length} etykiet, razem ${labels.reduce((n, l) => n + l.quantity, 0)} szt. Uruchom w Supabase SQL Editor (po migracji ${held ? '104' : '103'}).
 -- Można uruchomić ponownie: nic się nie zdubluje ani nie nadpisze. W wyniku sprawdź kolumnę „wynik”.
-${skipped.map(s => `-- POMINIĘTA ${s}\n`).join('')}${rename}${variants}${holds}SELECT * FROM inventory_labels_import(${q(source)}, ${q(`[\n${labels.map(l => `  ${JSON.stringify(l)}`).join(',\n')}\n]`)}::jsonb);
+${skipped.map(s => `-- POMINIĘTA ${s}\n`).join('')}${rename}${variants}${release}${holds}SELECT * FROM inventory_labels_import(${q(source)}, ${q(`[\n${labels.map(l => `  ${JSON.stringify(l)}`).join(',\n')}\n]`)}::jsonb);
 `
 }
 

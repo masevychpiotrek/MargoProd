@@ -2,16 +2,7 @@
 -- Można uruchomić ponownie: nic się nie zdubluje ani nie nadpisze. W wyniku sprawdź kolumnę „wynik”.
 -- POMINIĘTA strona 21: ODRZUT Strzykawka 50 ml Mleczny korpus Nr serii ______________
 -- POMINIĘTA strona 24: IS PRO SAFETY / 180 cm PO PRZERÓBCE NR ZLECENIA LICZBA SZTUK __________ _____ szt. Nr serii 29427
-INSERT INTO inventory_holds (series_number, order_number, source) VALUES
-  ('29439', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29438', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29437', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29440', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29414', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29426', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29425', 'Z/52/06/26', 'MIX_1303_80x60.pdf'),
-  ('29428', 'Z/52/06/26', 'MIX_1303_80x60.pdf')
-ON CONFLICT DO NOTHING;
+DELETE FROM inventory_holds WHERE (series_number, order_number) IN (('29439', 'Z/52/06/26'), ('29438', 'Z/52/06/26'), ('29437', 'Z/52/06/26'), ('29440', 'Z/52/06/26'), ('29414', 'Z/52/06/26'), ('29426', 'Z/52/06/26'), ('29425', 'Z/52/06/26'), ('29428', 'Z/52/06/26'));
 SELECT * FROM inventory_labels_import('MIX_1303_80x60.pdf', '[
   {"series":"29439","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},
   {"series":"29438","product":"IS PRO SAFETY 180 cm po przeróbce","quantity":650,"order_number":"Z/52/06/26"},

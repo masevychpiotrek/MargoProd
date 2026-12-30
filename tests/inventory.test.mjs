@@ -215,6 +215,8 @@ test('an unknown scan is turned into the picked label, not counted next to it', 
 })
 
 test('the order number before the quantity is not glued to it', () => {
+  assert.equal(parseLabel('Infusion Set SAFETY 180 cm\nZ/55/05/26 650 szt.\nNr serii 29209').quantity, 650)
+  assert.equal(parseLabel('Dren\nZ/55/05/26 1 728 szt.\nNr serii 29209').quantity, 1728)
   assert.deepEqual(parseLabel('Infusion Set Air Pass 150 cm\n\nNR ZLECENIA  LICZBA SZTUK\n\nZ/07/11/26   700 szt.\n\nAut4  Nr serii 38925   03.11.2026\n\n   Nr etykiety 15'),
     { series: '38925', product: 'Infusion Set Air Pass 150 cm', quantity: 700, order_number: 'Z/07/11/26' })
 })
@@ -224,7 +226,7 @@ test('the one-paste file installs migration 103 and imports every label exactly 
   try {
     const all = fs.readFileSync(new URL('../supabase/imports/WSZYSTKO.sql', import.meta.url), 'utf8')
     const rows = (await t.db.exec(all)).at(-1).rows
-    assert.deepEqual([rows.length, rows.filter(r => r.wynik.startsWith('dodana')).length, rows.reduce((n, r) => n + r.sztuk, 0)], [350, 350, 225605])
+    assert.deepEqual([rows.length, rows.filter(r => r.wynik.startsWith('dodana')).length, rows.reduce((n, r) => n + r.sztuk, 0)], [359, 359, 231455])
     assert.ok((await t.db.exec(all)).at(-1).rows.every(r => r.wynik.startsWith('już była')))
     assert.equal((await t.scan('79421')).item.product, 'Strzykawka 50 ml Zwykła')
     assert.equal((await t.scan('38925')).item.quantity, 700)
@@ -233,9 +235,9 @@ test('the one-paste file installs migration 103 and imports every label exactly 
     const safety = (await t.scan('31504')).item
     assert.deepEqual([safety.product, safety.status], ['IS PRO SAFETY 180 cm', 'held'])
     assert.equal((await t.scan('79401')).item.status, 'released')
-    assert.deepEqual(await t.q('SELECT count(*)::int AS n, count(DISTINCT source)::int AS s FROM inventory_holds'), [{ n: 112, s: 3 }])
+    assert.deepEqual(await t.q('SELECT count(*)::int AS n, count(DISTINCT source)::int AS s FROM inventory_holds'), [{ n: 113, s: 3 }])
     const reworked = (await t.scan('29439')).item
-    assert.deepEqual([reworked.product, reworked.status], ['IS PRO SAFETY 180 cm po przeróbce', 'held'])
+    assert.deepEqual([reworked.product, reworked.status], ['IS PRO SAFETY 180 cm po przeróbce', 'released'])
     const two = await t.scan('69701') // dwa różne pojemniki z tym samym numerem
     assert.deepEqual(two.options.map(o => [o.product, o.quantity]).sort(), [['Strzykawka 100 ml', 485], ['Strzykawka 50 ml PP', 640]])
     for (const o of two.options) assert.equal((await t.scan('69701', 'Jan', { kind: o.choice })).result, 'added')
